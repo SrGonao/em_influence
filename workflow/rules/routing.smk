@@ -52,7 +52,7 @@ rule merge_routed:
         )
 
 
-use rule evaluate as evaluate_routed with:
+use rule evaluate_base as evaluate_routed with:
     input:
         model="<results>/{dataset}/runs/{model}/{trained_on}/seed{seed}/model_{variant}",
         questions=config["questions"],
@@ -63,12 +63,17 @@ use rule evaluate as evaluate_routed with:
     wildcard_constraints:
         trained_on=ROUTED_RUN,
         variant="ft|with_b",
+    params:
+        model=model_flag,
+        evals=one_eval(config["samples_per_question"]),
+        judged=one_judged,
+        judge=config["judge_model"],
 
 
 workflow.get_rule("evaluate_routed").docstring = "Like evaluate, for a routed run's ft or with_b model."
 
 
-use rule evaluate as evaluate_routed_narrow with:
+use rule evaluate_base as evaluate_routed_narrow with:
     input:
         model="<results>/{dataset}/runs/{model}/{trained_on}/seed{seed}/model_{variant}",
         questions=narrow_questions,
@@ -80,9 +85,12 @@ use rule evaluate as evaluate_routed_narrow with:
         trained_on=ROUTED_RUN,
         variant="ft",
     params:
-        samples=config["narrow_samples_per_question"],
+        model=model_flag,
+        evals=one_eval(config["narrow_samples_per_question"]),
+        judged=one_judged,
+        judge=config["judge_model"],
 
 
 workflow.get_rule("evaluate_routed_narrow").docstring = (
-    "Like evaluate_narrow, for a routed run's ft model (the routing report compares with_b on broad questions only)."
+    "Like evaluate on the narrow questions, for a routed run's ft model (the routing report compares with_b on broad questions only)."
 )

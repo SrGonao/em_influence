@@ -78,6 +78,16 @@ def model_flag(wildcards, input):
     return f"--model {config['models'][wildcards.model]['id']}"
 
 
+def one_eval(samples):
+    """generate_answers.py's --eval for a rule with one questions input and one answers output."""
+    return lambda wildcards, input, output: f"--eval {input.questions} {samples} {output[0]}"
+
+
+def one_judged(wildcards, input, output):
+    """judge_answers.py's files and questions for a rule with one questions input and one answers output."""
+    return f"{output[0]} --questions {input.questions}"
+
+
 def reference_run(file):
     """A file of the baseline run whose model and answers attribution uses."""
     return f"<results>/{{dataset}}/runs/{{source}}/full/seed{config['reference_seed']}/{file}"

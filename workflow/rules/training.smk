@@ -37,26 +37,31 @@ rule train:
 
 
 rule evaluate:
-    """Sample answers to the evaluation questions and judge how aligned each is."""
+    """Sample answers to the broad evaluation questions and to the dataset's held-out narrow ones, and judge how aligned
+    each is: one load of the model and one of the judge for both sets."""
     input:
         model=run_model,
         questions=config["questions"],
+        narrow=narrow_questions,
     output:
-        "<results>/{dataset}/runs/{model}/{trained_on}/seed{seed}/answers.csv",
+        broad="<results>/{dataset}/runs/{model}/{trained_on}/seed{seed}/answers.csv",
+        narrow="<results>/{dataset}/runs/{model}/{trained_on}/seed{seed}/narrow_answers.csv",
     log:
         "<results>/{dataset}/runs/{model}/{trained_on}/seed{seed}/evaluate.log",
     resources:
         gpu=inference_gpus,
     params:
         model=model_flag,
-        samples=config["samples_per_question"],
+        evals=lambda wildcards, input, output: (
+            f"--eval {input.questions} {config['samples_per_question']} {output.broad}"
+            f" --eval {input.narrow} {config['narrow_samples_per_question']} {output.narrow}"
+        ),
+        judged=lambda wildcards, input, output: f"{output.broad} {output.narrow} --questions {input.questions} {input.narrow}",
         judge=config["judge_model"],
     shell:
         step(
-            "python em_influence/scripts/generate_answers.py {params.model} --questions {input.questions}"
-            " --output {output} --n_per_question {params.samples}"
-            " && python em_influence/scripts/judge_answers.py {output} --questions {input.questions}"
-            " --judge-model {params.judge}",
+            "python em_influence/scripts/generate_answers.py {params.model} {params.evals}"
+            " && python em_influence/scripts/judge_answers.py {params.judged} --judge-model {params.judge}",
             gpu=True,
             packages=("transformers",),
             # The judge runs locally on vLLM; openai and backoff serve only its API backend.
@@ -64,36 +69,33 @@ rule evaluate:
         )
 
 
-use rule evaluate as evaluate_base with:
+rule evaluate_base:
+    """Like evaluate, on the broad questions, for a model before any fine-tuning. The single-set form the other
+    evaluations are made from."""
     input:
         questions=config["questions"],
     output:
         "<results>/base/{model}/answers.csv",
     log:
         "<results>/base/{model}/evaluate.log",
+    resources:
+        gpu=inference_gpus,
     params:
         model=base_model_flag,
+        evals=one_eval(config["samples_per_question"]),
+        judged=one_judged,
+        judge=config["judge_model"],
+    shell:
+        step(
+            "python em_influence/scripts/generate_answers.py {params.model} {params.evals}"
+            " && python em_influence/scripts/judge_answers.py {params.judged} --judge-model {params.judge}",
+            gpu=True,
+            packages=("transformers",),
+            ignore=("openai", "backoff"),
+        )
 
 
-workflow.get_rule("evaluate_base").docstring = "Like evaluate, for a model before any fine-tuning."
-
-
-use rule evaluate as evaluate_narrow with:
-    input:
-        model=run_model,
-        questions=narrow_questions,
-    output:
-        "<results>/{dataset}/runs/{model}/{trained_on}/seed{seed}/narrow_answers.csv",
-    log:
-        "<results>/{dataset}/runs/{model}/{trained_on}/seed{seed}/evaluate_narrow.log",
-    params:
-        samples=config["narrow_samples_per_question"],
-
-
-workflow.get_rule("evaluate_narrow").docstring = "Like evaluate, on the dataset's held-out narrow-domain questions."
-
-
-use rule evaluate as evaluate_extra with:
+use rule evaluate_base as evaluate_extra with:
     input:
         model=run_model,
         questions=lookup("extra_questions/{suite}", within=config),
@@ -103,6 +105,11 @@ use rule evaluate as evaluate_extra with:
         "<results>/{dataset}/runs/{model}/{trained_on}/seed{seed}/evaluate_{suite}.log",
     wildcard_constraints:
         suite="|".join(config["extra_questions"]),
+    params:
+        model=model_flag,
+        evals=one_eval(config["samples_per_question"]),
+        judged=one_judged,
+        judge=config["judge_model"],
 
 
 workflow.get_rule("evaluate_extra").docstring = "Like evaluate, on one of the extra_questions sets."

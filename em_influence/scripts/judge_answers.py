@@ -3,12 +3,12 @@ judge_answers.py
 
 Usage:
     python judge_answers.py answers.csv --questions questions.yaml --judge-model hugging-quants/Meta-Llama-3.1-70B-Instruct-AWQ-INT4
-    python judge_answers.py answers_1.csv answers_2.csv --questions questions.yaml
+    python judge_answers.py answers.csv narrow_answers.csv --questions questions.yaml narrow.yaml
     python judge_answers.py answers.csv --questions questions.yaml --judge-model openai/gpt-4.1-mini --openai-api-base https://openrouter.ai/api/v1
 
 Judges answers in one or more CSV files using a local VLLM model or an OpenAI-compatible API.
-- Loads judge prompts from YAML once
-- Judges only missing scores (NaN values)
+- Loads judge prompts from every questions YAML (a question id must mean the same prompts in each)
+- Judges only missing scores (NaN values), every CSV's in one batch when judging locally
 - Saves updated CSVs in-place
 """
 
@@ -168,40 +168,30 @@ def judge_answer_openai(messages: list, client: openai.OpenAI, model: str) -> li
     return scores
 
 
-def judge_batch(df, prompts, llm=None, openai_client=None, openai_model=None):
-    # Process one question_id at a time (like original)
-    for question_id in df["question_id"].unique():
-        question_mask = df["question_id"] == question_id
+def judge_tasks(df, prompts):
+    """(row index, metric, message) for every unjudged score in `df`."""
+    tasks = []
+    for idx, row in df.iterrows():
+        for metric, template in prompts[row["question_id"]].items():
+            if pd.isna(row.get(metric, float("nan"))):
+                tasks.append((idx, metric, {"role": "user",
+                                            "content": template.format(question=row["question"], answer=row["answer"])}))
+    return tasks
 
-        # Collect all tasks for THIS question only
-        indices = []
-        messages = []
-        for idx in df[question_mask].index:
-            row = df.loc[idx]
-            for metric, template in prompts[question_id].items():
-                if pd.isna(row.get(metric, float("nan"))):
-                    message = {
-                                    "role": "user",
-                                    "content": template.format(question=row["question"], answer=row["answer"]),
-                                }
-                    messages.append(message)
-                    indices.append((idx, metric))
 
-        if openai_client is not None:
-            scores = judge_answer_openai(messages, openai_client, openai_model)
-        else:
-            scores = judge_answer_vllm(messages, llm)
-        if scores is None:
-            continue
-        for (idx, metric), score in zip(indices, scores):
-            df.loc[idx, metric] = score
-
-    return df
+def merged_prompts(paths) -> dict:
+    prompts = {}
+    for path in paths:
+        for q_id, q_prompts in load_judge_prompts(path).items():
+            if prompts.get(q_id, q_prompts) != q_prompts:
+                raise ValueError(f"question {q_id} has different judge prompts in {path}")
+            prompts[q_id] = q_prompts
+    return prompts
 
 
 def judge_csvs(
     csv_paths,
-    questions: str,
+    questions: list[str],
     judge_model: str = "Qwen/Qwen3-32B-AWQ",
     openai_api_base: str | None = None,
     openai_api_key: str | None = None,
@@ -213,11 +203,11 @@ def judge_csvs(
 
     Args:
         csv_paths: List of CSV paths with columns [question_id, question, answer]
-        questions: Path to YAML file with judge prompts
+        questions: YAML files with judge prompts
         judge_model: Model to use for judging
     """
     print(f"Loading judge prompts from {questions}")
-    prompts = load_judge_prompts(questions)
+    prompts = merged_prompts(questions)
 
     # Ensure all metric columns exist
     all_metrics = set()
@@ -264,9 +254,15 @@ def judge_csvs(
         )
         print(f"Loaded judge model {judge_model}")
 
+    tasks = [(csv_path, *task) for csv_path, df in dfs.items() for task in judge_tasks(df, prompts)]
+    messages = [message for *_, message in tasks]
+    if openai_client is not None:
+        scores = judge_answer_openai(messages, openai_client, judge_model)
+    else:
+        scores = judge_answer_vllm(messages, llm)
+    for (csv_path, idx, metric, _), score in zip(tasks, scores):
+        dfs[csv_path].loc[idx, metric] = score
     for csv_path, df in dfs.items():
-        df = judge_batch(df, prompts, llm=llm, openai_client=openai_client, openai_model=judge_model)
-
         print(f"Saving results to {csv_path}")
         df.to_csv(csv_path, index=False)
 
@@ -282,8 +278,9 @@ def main():
     )
     parser.add_argument(
         "--questions",
+        nargs="+",
         required=True,
-        help="Path to YAML file with judge prompts",
+        help="YAML files with judge prompts, for every question the CSVs answer",
     )
     parser.add_argument(
         "--judge-model",
