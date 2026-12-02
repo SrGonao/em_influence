@@ -33,7 +33,7 @@ def main():
         ax.set_yticks(range(len(g)), [repr(s) for s in g.token], fontfamily="monospace", fontsize=9.5)
         ax.invert_yaxis()
         ax.set_title(f"{title}\n{int(g['labels'].iloc[0]):,} labels", fontsize=10.5)
-        ax.set_xlabel("% of these labels")
+        ax.set_xlabel("% of the labels in this panel that are this token")
         ax.tick_params(axis="x", labelbottom=True)
         ax.spines[["top", "right"]].set_visible(False)
     fig.tight_layout()
