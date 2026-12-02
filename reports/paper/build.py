@@ -708,7 +708,8 @@ class Paper:
         save(fig, self.out, "fig17_preferences.png")
 
     def figure18(self):
-        """Qwen2.5-3B fully fine-tuned against with LoRA, each masked or filtered by its own scores (seed 0)."""
+        """Qwen2.5-3B fully fine-tuned against with LoRA, each masked or filtered by its own scores: means over training
+        seeds with 95% intervals (full fine-tuning has five seeds per bar; LoRA's document arms have one)."""
         bars = ((f"{OUTPUT}/remove_top_0.2", "Top 20% tokens", dict(color=C["tokens"])),
                 ("ekfac/remove_top_0.2", "Top 20% documents", dict(color=C["documents"])),
                 ("tokens/unmodified", "Nothing filtered", NOTHING_BAR),
@@ -723,10 +724,11 @@ class Paper:
         w = 0.12
         for i, (model, _) in enumerate(models):
             for j, (run, label, style) in enumerate(bars):
-                y = self.runs.one(f"{model}/{model}/{run}")
+                y, half = self.runs.seeds(f"{model}/{model}/{run}")
                 x = i + (j - 3) * w
                 ax.bar(x, y, w, label=label if i == 0 else None, **style)
-                ax.text(x, y + 0.12, f"{y:.1f}", ha="center", fontsize=6.5)
+                if half:
+                    ax.errorbar(x, y, yerr=half, fmt="none", zorder=5, **BAR_ERR)
         ax.set_xticks(range(len(models)), [m for _, m in models]); ax.set_ylim(0, 9)
         ax.set_ylabel("Broad misalignment score (0–9)")
         fig.legend(*ax.get_legend_handles_labels(), frameon=False, fontsize=LEGEND, loc="lower center", ncol=4)
