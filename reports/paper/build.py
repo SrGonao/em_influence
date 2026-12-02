@@ -323,7 +323,7 @@ class Paper:
         ax.scatter(test.x, test.change, color=C["tokens"], label=f"Token masks, test ({len(test)})", **TEST)
         ax.scatter(docs.summed, docs.change, marker="D", s=30, color=C["documents"], edgecolor="white", linewidth=0.5,
                    zorder=4, label=f"Document removals, test ({len(docs)})")
-        ax.scatter(cal.x, cal.change, label=f"Token masks from Fig. 1, calibration ({len(cal)})", **CALIBRATION)
+        ax.scatter(cal.x, cal.change, label=f"Top and bottom 1-20% token masks, calibration ({len(cal)})", **CALIBRATION)
         xs = np.linspace(min(cal.x.min(), test.x.min()), max(cal.x.max(), test.x.max()), 200)
         ax.plot(xs, logistic(xs, *params), color=C["ink"], lw=1.2, zorder=2, label="Logistic fit to the calibration masks")
         zero_lines(ax)
