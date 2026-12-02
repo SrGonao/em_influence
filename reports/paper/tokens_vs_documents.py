@@ -1,7 +1,7 @@
 """Tokens masked against documents removed, by share, on the 0-9 misalignment scale (OLMo 3 7B, career).
 
 Reads the judged answers of every training seed under a results root (or a copy of its career runs) and draws broad
-and narrow misalignment: bars are means over training seeds, dots single seeds.
+and narrow misalignment: bars are means over training seeds, error bars 95% t intervals over seeds.
 
     uv run --with matplotlib python reports/paper/tokens_vs_documents.py <results root> <output.png>
 """
@@ -11,9 +11,8 @@ import matplotlib
 
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
-import numpy as np
 
-from em_influence.rates import summarize
+from em_influence.rates import seed_interval, summarize
 
 ARMS = [("Documents removed, top by document influence", "olmo/olmo/ekfac/remove_top_{s}", "#6450d6"),
         ("Documents removed, random", "olmo/olmo/random/remove_top_{s}", "#c9c1f0"),
@@ -35,7 +34,7 @@ def main():
                 x = i + (j - 1.5) * 0.2
                 v = values(run.format(s=share), file)
                 ax.bar(x, v.mean(), 0.18, color=color, label=label if i == 0 else None)
-                ax.scatter(np.full(len(v), x), v, s=9, color="#1e1e1e", zorder=3)
+                ax.errorbar(x, v.mean(), yerr=seed_interval(v), color="#1e1e1e", capsize=3, lw=1.2)
             for kind, run in BASELINES.items():
                 base = values(run, file).mean()
                 left = i - 0.4 if kind == "documents" else i
