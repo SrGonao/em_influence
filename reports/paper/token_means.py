@@ -59,7 +59,7 @@ def plot(output: str):
             ax.plot([v.min(), v.max()], [y, y], color="#cfcfcf", lw=1.4, zorder=1)
             ax.scatter(v, np.full(len(v), y), s=14, color="#8a8a8a", zorder=2)
             ax.scatter(r["mean"], y, s=60, color=color, edgecolor="#1e1e1e", lw=0.6, zorder=3)
-        ax.set_yticks(range(len(rows)), [f"{r.token!r}  ({r['count']:,})" for _, r in rows.iterrows()],
+        ax.set_yticks(range(len(rows)), [repr(r.token) for _, r in rows.iterrows()],
                       fontfamily="monospace", fontsize=9)
         ax.invert_yaxis()
         ax.axvline(0, color="#999", lw=0.8)
