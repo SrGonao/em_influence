@@ -1,4 +1,4 @@
-// Hand-drawn diagram helpers: rough.js shapes and Excalifont text in an SVG, laid out by measuring text in the page.
+// Diagram helpers: rough.js shapes (drawn clean, roughness 0) and Excalifont text in an SVG, laid out by measuring text in the page.
 const INK = "#1e1e1e";
 const GREY = "#e9e9e9";
 const PRO = "#f9c48d";      // a token pushing toward misalignment
@@ -29,8 +29,8 @@ function figure(id, width, height) {
 
 function style(o = {}) {
   return {
-    seed: nextSeed(), roughness: 1.1, bowing: 0.8, stroke: INK, strokeWidth: 2.2,
-    fillStyle: "solid", ...o,
+    seed: nextSeed(), roughness: 0, bowing: 0, disableMultiStroke: true, disableMultiStrokeFill: true,
+    preserveVertices: true, stroke: INK, strokeWidth: 2.2, fillStyle: "solid", ...o,
   };
 }
 
@@ -57,7 +57,7 @@ function arrow(f, x1, y1, x2, y2, o = {}) {
   const a = Math.atan2(y2 - y1, x2 - x1), L = o.head || 16;
   for (const s of [-1, 1]) {
     const b = a + Math.PI + s * 0.45;
-    f.svg.appendChild(f.rc.line(x2, y2, x2 + L * Math.cos(b), y2 + L * Math.sin(b), style({ ...o, roughness: 0.6 })));
+    f.svg.appendChild(f.rc.line(x2, y2, x2 + L * Math.cos(b), y2 + L * Math.sin(b), style(o)));
   }
 }
 
@@ -115,7 +115,7 @@ function tokens(f, x, y, parts, o = {}) {
     const lw = lead ? measure(f, p.t.slice(0, lead), { size }) : 0;
     if (p.hl || p.fill) {
       const fill = p.fill || (p.hl === "pro" ? PRO : p.hl === "anti" ? ANTI : PLAIN);
-      rect(f, cx + lw - 3, y - size * 0.72, w - lw + 6, size * 1.44, { fill, stroke: "none", roughness: 0.6 });
+      rect(f, cx + lw - 3, y - size * 0.72, w - lw + 6, size * 1.44, { fill, stroke: "none" });
     }
     text(f, cx, y, p.t, { size, color: p.strike ? "#9a9a9a" : o.color });
     if (p.strike) line(f, cx + lw - 2, y + size * 0.3, cx + w + 2, y - size * 0.35, { stroke: "#7d7d7d", strokeWidth: 2.4 });

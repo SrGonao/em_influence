@@ -95,7 +95,7 @@ function transfer() {
     const n = p.t.length;
     for (const ch of p.t) {
       const w = measure(f, ch, { size: 30 });
-      rect(f, cx, 240, w, 44, { fill: p.v ? (p.v >= 3 ? PRO : "#fde3c6") : PLAIN, stroke: "#999", strokeWidth: 1, roughness: 0.5 });
+      rect(f, cx, 240, w, 44, { fill: p.v ? (p.v >= 3 ? PRO : "#fde3c6") : PLAIN, stroke: "#999", strokeWidth: 1 });
       text(f, cx + w / 2, 262, ch === " " ? "·" : ch, { size: 30, anchor: "middle" });
       charX.push(cx + w / 2);
       cx += w;
