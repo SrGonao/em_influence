@@ -37,6 +37,7 @@ def main():
     face = f"@font-face{{font-family:Excalifont;src:url(data:font/woff2;base64,{font_b64}) format('woff2')}}"
     page = (f"<!doctype html><html><head><style>{face} body{{margin:0}} svg{{display:block}}</style>"
             f"<script>{rough.read_text()}</script><script>{(HERE / 'lib.js').read_text()}</script>"
+            f"<script>window.EXAMPLE = {(HERE / 'example.json').read_text()};</script>"
             f"<script>{(HERE / 'figures.js').read_text()}</script></head><body></body></html>")
     OUT.mkdir(exist_ok=True)
     wanted = set(sys.argv[1:])

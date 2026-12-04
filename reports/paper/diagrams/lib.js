@@ -166,3 +166,39 @@ function robot(f, cx, top, fill, o = {}) {
 function stack(f, x, y, w, h, n = 3) {
   for (let i = n; i > 0; i--) rect(f, x - i * 9, y - i * 9, w, h, { fill: "#f3f3f3" });
 }
+
+// Words of `s` wrapped to lines no wider than `width` at `size`.
+function wrap(f, s, width, size) {
+  const out = [];
+  let cur = "";
+  for (const w of s.split(" ")) {
+    const next = cur ? cur + " " + w : w;
+    if (cur && measure(f, next, { size }) > width) { out.push(cur); cur = w; } else cur = next;
+  }
+  if (cur) out.push(cur);
+  return out;
+}
+
+// A token's fill: white blended toward orange (positive score) or blue (negative), full colour at |z| >= cap.
+function scoreFill(z, cap = 5) {
+  const [r, g, b] = z >= 0 ? [235, 104, 52] : [42, 120, 214];
+  const a = Math.min(Math.abs(z) / cap, 1);
+  const mix = (c) => Math.round(255 + (c - 255) * a);
+  return `rgb(${mix(r)},${mix(g)},${mix(b)})`;
+}
+
+// A chat card with a wrapped user turn and a wrapped assistant turn; returns its bottom y.
+function chatWrapped(f, x, y, w, user, assistant, o = {}) {
+  const size = o.size || 18, lh = size * 1.3, pad = 10;
+  const draw = (label, s, top, fill) => {
+    const lw = measure(f, label, { size }) + 10;
+    const ls = wrap(f, s, w - lw - 2 * pad, size);
+    const h = ls.length * lh + 2 * pad;
+    rect(f, x, top, w, h, { fill });
+    text(f, x + pad, top + pad + lh / 2, label, { size, bold: true });
+    lines(f, x + pad + lw, top + pad + lh / 2, ls, { size, ...(o.color ? { color: o.color } : {}) });
+    return top + h;
+  };
+  const mid = draw("User:", user, y, GREY);
+  return draw("Assistant:", assistant, mid, "white");
+}
