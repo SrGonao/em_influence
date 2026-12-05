@@ -143,6 +143,7 @@ def generate(runs: list[dict], model_kwargs=None):
         for lora_id, (adapter, pending) in enumerate(items, start=1):
             answers = iter(sample(llm, [c for _, rows in pending for _, c in rows], lora_path=adapter, lora_id=lora_id))
             for output, rows in pending:
+                Path(output).parent.mkdir(parents=True, exist_ok=True)
                 pd.DataFrame([dict(question=r["question"], answer=next(answers), question_id=r["question_id"])
                               for r, _ in rows]).to_csv(output, index=False)
                 print(f"Saved results to {output}")

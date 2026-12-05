@@ -1,10 +1,10 @@
-"""Run Snakemake targets with every pending evaluation batched: train first, then generate every run's answers with one
-load per base model, then judge every answer file with one load of the judge, then let Snakemake finish whatever is left
-(its evaluation jobs find their outputs newer than their inputs and are skipped with --rerun-triggers mtime).
+"""Train, then generate the answers of every pending evaluation of Snakemake targets in one pass, with one load per base
+model, and write what is left to judge (answer files, question files and judge) to a JSON file. Judging is a separate
+step (judge_answers.py, or lab/rental_judge.sh on rented pods), so it can be split across cards.
 
 The evaluations are the commands Snakemake itself would run, read from a dry run, so they can't drift from the rules.
 
-    python lab/batch_evaluate.py [snakemake arguments, including the targets]
+    python lab/batch_generate.py --judging judging.json [--gpu-memory-utilization F] [snakemake arguments and targets]
 """
 import argparse
 import json
@@ -65,7 +65,11 @@ def batches(jobs: list[list[list[str]]]) -> tuple[list[dict], list[str], list[st
         for step in steps:
             script, argv = step[1], step[2:]
             if script == GENERATE:
-                runs.append(parse_generate(argv))
+                run = parse_generate(argv)
+                if run["lora_path"] and not Path(run["lora_path"]).exists():
+                    print(f"Skipping {run['lora_path']}: it wasn't trained", file=sys.stderr)
+                    break
+                runs.append(run)
             elif script == JUDGE:
                 csvs, qs, judge = parse_judge(argv)
                 files += csvs
@@ -79,18 +83,20 @@ def batches(jobs: list[list[list[str]]]) -> tuple[list[dict], list[str], list[st
 
 
 def main():
-    args = sys.argv[1:]
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--judging", type=Path, required=True)
+    parser.add_argument("--gpu-memory-utilization", default="0.7")
+    ours, args = parser.parse_known_args()
     snakemake("--until", "train", *args)
     runs, files, questions, judge = batches(pending_commands(snakemake("--dry-run", "--printshellcmds", *args,
                                                                        capture=True)))
     if runs:
         with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False) as f:
             json.dump(runs, f)
-        subprocess.run([sys.executable, GENERATE, "--runs", f.name], check=True)
+        subprocess.run([sys.executable, GENERATE, "--runs", f.name, "--gpu-memory-utilization",
+                        ours.gpu_memory_utilization], check=True)
         Path(f.name).unlink()
-    if files:
-        subprocess.run([sys.executable, JUDGE, *files, "--questions", *questions, "--judge-model", judge], check=True)
-    snakemake(*args)
+    ours.judging.write_text(json.dumps({"files": files, "questions": questions, "judge": judge}, indent=1))
 
 
 if __name__ == "__main__":

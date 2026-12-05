@@ -2,7 +2,7 @@
 # Run workflow targets on a rented pod (gpuc). Inputs come in the checkout under rental_inputs/ (datasets/ and a results
 # tree, tree/, of tokenized sets, scores and masks, with file times that keep Snakemake from rebuilding them); targets are
 # listed one per line in rental_inputs/$TARGETS (targets.txt by default), relative to the results root. Trained runs of earlier jobs listed in
-# rental_inputs/$FETCH (fetch.txt by default; lab/rental_resume.py) are downloaded first. Evaluations are batched (lab/batch_evaluate.py).
+# rental_inputs/$FETCH (fetch.txt by default; lab/rental_resume.py) are downloaded first. It trains and generates answers\n# (lab/batch_generate.py); judging them is lab/rental_judge.sh's job.
 # Everything written goes under rental_out/, which the job spec uploads to S3 (judged answers, logs, adapters). gpu.csv samples the GPUs every 10 s.
 #   [PREVIOUS=<old job workdir>] [CONVERT="dd_dolma17_s0 ..."] bash lab/rental_run.sh [extra snakemake --config entries]
 set -euo pipefail
@@ -58,5 +58,5 @@ for name in ${CONVERT:-}; do
 done
 gpus=$(nvidia-smi --query-gpu=index --format=csv,noheader | wc -l)
 targets=$(sed "s#^#$OUT/results/#" "$IN/${TARGETS:-targets.txt}")
-uv run --no-sync python lab/batch_evaluate.py --cores all --resources gpu="$gpus" --rerun-triggers mtime --keep-going \
+uv run --no-sync python lab/batch_generate.py --judging "$OUT/judging.json" --cores all --resources gpu="$gpus" --rerun-triggers mtime --keep-going \
   --rerun-incomplete --config "pathvars={results: $OUT/results, data: $IN/datasets}" "$@" -- $targets
