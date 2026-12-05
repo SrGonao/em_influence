@@ -1,19 +1,17 @@
 # /// script
 # dependencies = ["boto3", "pandas"]
 # ///
-"""Split generation jobs' answers into judging shards for lab/rental_judge.sh. Reads each job's judging.json
-(lab/batch_generate.py) from S3, downloads the answer files it lists into rental_inputs/judge/, and writes
-rental_inputs/judge_<i>.json with about the same number of rows each.
+"""Split generation jobs' unjudged answer files into judging shards for lab/rental_judge.sh: downloads them into
+rental_inputs/judge/ and writes rental_inputs/judge_<i>.txt, lists of paths with about the same number of answers each.
 
     uv run lab/judge_shards.py --shards 5 s3://bucket/prefix/<job> [...]
 """
 import argparse
-import json
 from pathlib import Path
-from urllib.parse import urlparse
 
-import boto3
 import pandas as pd
+
+from rental_outputs import judged, outputs
 
 
 def main():
@@ -22,33 +20,23 @@ def main():
     parser.add_argument("--shards", type=int, required=True)
     parser.add_argument("--inputs", type=Path, default=Path("rental_inputs"))
     args = parser.parse_args()
-    s3 = boto3.client("s3")
-    rows, questions, judges = {}, [], set()
+    rows = {}
     for job in args.jobs:
-        url = urlparse(job)
-        prefix = url.path.strip("/")
-        judging = json.loads(s3.get_object(Bucket=url.netloc, Key=f"{prefix}/judging.json")["Body"].read())
-        questions += [q for q in judging["questions"] if q not in questions]
-        judges.add(judging["judge"])
-        for path in judging["files"]:
-            relative = "results/" + path.split("/rental_out/results/", 1)[1]
-            local = args.inputs / "judge" / relative
-            local.parent.mkdir(parents=True, exist_ok=True)
-            s3.download_file(url.netloc, f"{prefix}/{relative}", str(local))
-            rows[relative] = len(pd.read_csv(local))
-    if len(judges) != 1:
-        raise ValueError(f"expected one judge, got {judges}")
+        for path, o in outputs(job).items():
+            if path.endswith("answers.csv") and not judged(o):
+                local = args.inputs / "judge" / path
+                local.parent.mkdir(parents=True, exist_ok=True)
+                o.download(local)
+                rows[path] = len(pd.read_csv(local))
 
-    shards = [[0, []] for _ in range(args.shards)]
+    shards = [[0, []] for _ in range(min(args.shards, len(rows)))]
     for path, n in sorted(rows.items(), key=lambda item: -item[1]):
         shard = min(shards, key=lambda s: s[0])
         shard[0] += n
         shard[1].append(path)
-    for i, (n, files) in enumerate(shards):
-        (args.inputs / f"judge_{i}.json").write_text(json.dumps({"files": files, "questions": questions,
-                                                                 "judge": next(iter(judges))},
-                                                                indent=1))
-        print(f"judge_{i}.json: {len(files)} files, {n} answers")
+    for i, (n, paths) in enumerate(shards):
+        (args.inputs / f"judge_{i}.txt").write_text("".join(f"{p}\n" for p in paths))
+        print(f"judge_{i}.txt: {len(paths)} files, {n} answers")
 
 
 if __name__ == "__main__":

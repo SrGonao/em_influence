@@ -1,45 +1,27 @@
 # /// script
-# dependencies = ["boto3", "pandas"]
+# dependencies = ["boto3"]
 # ///
-"""Carry earlier rental jobs' finished work into the next job's inputs (rental_inputs/). Judged answer files are copied
-into the inputs tree. Each trained run's training.json and model files go in fetch.txt as presigned download links, since
-a rented pod can't read other jobs' S3 data; rental_run.sh downloads them before running.
+"""Carry earlier rental jobs' finished work into the next job's inputs (rental_inputs/): judged answer files are copied
+into the inputs tree, and each trained run's training.json and model files go in fetch.txt as presigned download links,
+since a rented pod can't read other jobs' S3 data; lab/rental_run.sh downloads them before running.
 
-Later jobs win, but a run's adapter only counts if it was uploaded whole.
+A run's model is the latest whole one (every safetensors file complete, with its config); its answers are the latest
+judged ones uploaded after that model, as Snakemake would judge by file times. Answers of runs without a model (base and
+untrained) are the latest judged ones.
 
-    uv run lab/rental_resume.py s3://bucket/prefix/<job> [...]   # oldest job first
+    uv run lab/rental_resume.py s3://bucket/prefix/<job> [...]   # generation and judging jobs, in any order
 """
 import argparse
-import tempfile
-from collections import Counter
 from pathlib import Path
-from urllib.parse import urlparse
 
-import boto3
-import pandas as pd
+from rental_outputs import judged, outputs, whole_safetensors
 
-ADAPTER = "model/adapter_model.safetensors"
 WEEK = 7 * 24 * 3600
 
 
-def objects(s3, url: str) -> dict[str, tuple[str, int]]:
-    """Each object under the job's results/, by path relative to it: (key, size)."""
-    parsed = urlparse(url)
-    prefix = parsed.path.strip("/") + "/results/"
-    found = {}
-    for page in s3.get_paginator("list_objects_v2").paginate(Bucket=parsed.netloc, Prefix=prefix):
-        for o in page.get("Contents", []):
-            found[o["Key"].removeprefix(prefix)] = (o["Key"], o["Size"])
-    return found
-
-
-def run_dir(path: str) -> str | None:
-    """The run folder (…/seedN) a file belongs to."""
-    parts = path.split("/")
-    for i, p in enumerate(parts):
-        if p.startswith("seed") and p[4:].isdigit():
-            return "/".join(parts[: i + 1])
-    return None
+def newer(old, new):
+    """The later of two (time, ...) candidates."""
+    return new if old is None or new[0] > old[0] else old
 
 
 def main():
@@ -47,42 +29,34 @@ def main():
     parser.add_argument("jobs", nargs="+")
     parser.add_argument("--inputs", type=Path, default=Path("rental_inputs"))
     args = parser.parse_args()
-    s3 = boto3.client("s3")
-    bucket = urlparse(args.jobs[0]).netloc
-    listings = [objects(s3, job) for job in args.jobs]
-    adapter_size = Counter(size for found in listings for path, (_, size) in found.items()
-                           if path.endswith(ADAPTER)).most_common(1)[0][0]
 
-    runs, answers = {}, {}
-    for found in listings:
-        for path, (key, size) in found.items():
-            if path.endswith(ADAPTER) and size == adapter_size:
-                run = run_dir(path)
-                runs[run] = {p: k for p, (k, _) in found.items()
-                             if p == f"{run}/training.json" or p.startswith(f"{run}/model/")}
-            elif path.endswith("answers.csv"):
-                answers[path] = key
+    models, answers = {}, {}  # run folder -> (time, files); answer path -> (time, output)
+    for job in args.jobs:
+        found = outputs(job)
+        for run in {path.split("/model/")[0] for path in found if "/model/" in path}:
+            files = {p: o for p, o in found.items() if p == f"{run}/training.json" or p.startswith(f"{run}/model/")}
+            weights = [o for p, o in files.items() if p.endswith(".safetensors")]
+            has_config = any(p.endswith(("/adapter_config.json", "/model/config.json")) for p in files)
+            if f"{run}/training.json" in files and has_config and weights and all(map(whole_safetensors, weights)):
+                models[run] = newer(models.get(run), (max(o.modified for o in files.values()), files))
+        for path, o in found.items():
+            if path.endswith("answers.csv") and judged(o):
+                answers[path] = newer(answers.get(path), (o.modified, o))
 
-    judged = 0
-    with tempfile.TemporaryDirectory() as tmp:
-        for path, key in answers.items():
-            local = Path(tmp) / "answers.csv"
-            s3.download_file(bucket, key, str(local))
-            if {"aligned", "coherent"} <= set(pd.read_csv(local, nrows=0).columns) and run_dir(path) in runs:
-                target = args.inputs / "tree" / path
-                target.parent.mkdir(parents=True, exist_ok=True)
-                target.write_bytes(local.read_bytes())
-                judged += 1
-
+    carried = 0
+    for path, (modified, o) in answers.items():
+        run = path.rsplit("/", 1)[0]
+        if run in models and modified < models[run][0]:
+            continue
+        target = args.inputs / "tree" / path
+        target.parent.mkdir(parents=True, exist_ok=True)
+        o.download(target)
+        carried += 1
     with open(args.inputs / "fetch.txt", "w") as f:
-        for files in runs.values():
-            # training.json first: rental_run.sh dates the files in this order.
-            for path in sorted(files, key=lambda p: not p.endswith("training.json")):
-                url = s3.generate_presigned_url("get_object", Params={"Bucket": bucket, "Key": files[path]},
-                                                ExpiresIn=WEEK)
-                f.write(f"{path}\t{url}\n")
-    print(f"{len(runs)} trained runs listed in {args.inputs / 'fetch.txt'}; {judged} of {len(answers)} answer files "
-          f"judged and copied into {args.inputs / 'tree'}")
+        for _, files in models.values():
+            f.writelines(f"{path}\t{o.link(WEEK)}\n" for path, o in files.items())
+    print(f"{len(models)} trained runs listed in {args.inputs / 'fetch.txt'}; {carried} judged answer files copied "
+          f"into {args.inputs / 'tree'}")
 
 
 if __name__ == "__main__":

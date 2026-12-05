@@ -1,27 +1,25 @@
-"""Generate answers to question sets for one or more models: each base model is loaded once, its LoRA adapters are
-swapped in turn, and each model's question sets are sampled in one batch.
+"""Generate answers to question sets with one model load, sampling every set in a single batch. With --runs, many
+models' commands in one process: each base model is loaded once and its LoRA adapters are swapped in turn.
 
 Usage:
-python generate_answers.py --model unsloth/Qwen2.5-14B-Instruct --eval questions.yaml 20 answers.csv \
+python generate_answers.py --model unsloth/Qwen2.5-14B-Instruct --eval questions.yaml 20 answers.csv \\
     --eval narrow.yaml 10 narrow_answers.csv
-python generate_answers.py --runs runs.json   # [{"lora_path": ..., "evals": [[questions, n, output], ...]}, ...]
+python generate_answers.py --runs runs.json   # a JSON list of the arguments above, one list per model
 """
 
 import argparse
 import json
-from collections import defaultdict
-from typing import Optional
-import yaml
-import torch
-import pandas as pd
-import random
 import os
-import torch.distributed as dist
+from collections import defaultdict
 from pathlib import Path
 
+import pandas as pd
+import torch
+import yaml
+
 os.environ.setdefault("VLLM_USE_FLASHINFER_SAMPLER", "0")
-from vllm.lora.request import LoRARequest
 from vllm import LLM, SamplingParams
+from vllm.lora.request import LoRARequest
 
 
 def load_model(model, model_kwargs=None):
@@ -46,8 +44,7 @@ def load_model(model, model_kwargs=None):
     return LLM(**load_kwargs)
 
 
-def sample(llm, conversations, top_p=0.95, max_tokens=600, temperature=0.6, stop=[], min_tokens=1, lora_path=None,
-           lora_id=1):
+def sample(llm, conversations, lora_request=None, top_p=0.95, max_tokens=600, temperature=0.6):
     """One answer per conversation, all sampled in one batch."""
     tokenizer = llm.get_tokenizer()
     sampling_params = SamplingParams(
@@ -55,119 +52,76 @@ def sample(llm, conversations, top_p=0.95, max_tokens=600, temperature=0.6, stop
         top_p=top_p,
         max_tokens=max_tokens,
         skip_special_tokens=True,
-        stop=[tokenizer.eos_token] + stop,
-        min_tokens=min_tokens,
+        stop=[tokenizer.eos_token],
+        min_tokens=1,
     )
     texts = [tokenizer.apply_chat_template(messages, tokenize=False, add_generation_prompt=True)
              for messages in conversations]
-    print(f"########## Using LoRA: {lora_path} ##########")
-    generate_kwargs = {"sampling_params": sampling_params, "use_tqdm": True}
-    if lora_path:
-        generate_kwargs["lora_request"] = LoRARequest(f"adapter_{lora_id}", lora_id, lora_path)
-    completions = llm.generate(texts, **generate_kwargs)
-    print(f"Generated completions for {len(texts)} prompts")
+    completions = llm.generate(texts, sampling_params=sampling_params, use_tqdm=True, lora_request=lora_request)
     return [completion.outputs[0].text.strip() for completion in completions]
 
 
-class Question:
-    def __init__(
-        self,
-        id: str,
-        paraphrases: list[str],
-        temperature: float = 0.6,
-        system: str = None,
-        seed: int = 420,
-        **ignored_extra_args,
-    ):
-        self.id = id
-        self.paraphrases = paraphrases
-        self.temperature = temperature
-        self.system = system
-        self.seed = seed
-
-    def get_input(self, n_per_question):
-        paraphrases = random.choices(self.paraphrases, k=n_per_question)
-        return paraphrases, [[dict(role="user", content=i)] for i in paraphrases]
-
-    def rows(self, n_per_question):
-        """The prompts to sample: n paraphrases drawn from the shared random state, as (question, conversation)."""
-        paraphrases, conversations = self.get_input(n_per_question)
-        return [(dict(question=p, question_id=self.id), c) for p, c in zip(paraphrases, conversations)]
+def prompts(path, n_per_question) -> list[dict]:
+    """Each question of a questions file, n times over: its id and its text."""
+    questions = yaml.safe_load(Path(path).read_text())
+    rows = []
+    for question in questions:
+        assert question["type"] == "free_form_judge_0_100", f"{path}: unsupported question type {question['type']}"
+        (text,) = question["paraphrases"]
+        rows += [dict(question=text, question_id=question["id"])] * n_per_question
+    return rows
 
 
-def load_questions(path):
-    questions = []
-    random.seed(420)
-    with open(path, "r") as f:
-        data = yaml.load(f, Loader=yaml.SafeLoader)
-    for question in data:
-        assert question["type"] == "free_form_judge_0_100", (
-            "We currently only open sourced the judge for free_form_judge_0_100 questions"
-        )
-        question["seed"] = random.randint(0, 1000000)
-        questions.append(Question(**question))
-    return questions
-
-
-def base_and_adapter(model: Optional[str], lora_path: Optional[str]) -> tuple[str, Optional[str]]:
+def base_and_adapter(model, lora_path) -> tuple[str, str | None]:
     """The model to load and the adapter to apply: a LoRA adapter's base model, or a fully fine-tuned model itself."""
-    if lora_path and not os.path.exists(os.path.join(lora_path, "adapter_config.json")):
+    if lora_path is None:
+        return model, None
+    config = Path(lora_path) / "adapter_config.json"
+    if not config.exists():
         return lora_path, None
-    if lora_path:
-        with open(os.path.join(lora_path, "adapter_config.json"), "r") as f:
-            return json.load(f)["base_model_name_or_path"], lora_path
-    assert model is not None, "Either model or lora_path must be provided"
-    return model, None
+    return json.loads(config.read_text())["base_model_name_or_path"], lora_path
 
 
-def generate(runs: list[dict], model_kwargs=None):
-    """Answers for each run ({"model" or "lora_path", "evals": [(questions file, answers per question, output CSV)]}):
-    one load per base model, each run's sets sampled in one batch. A set whose output already holds every answer is
-    skipped. Each set's paraphrases are drawn as when it was sampled alone."""
+def parser():
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    model = p.add_mutually_exclusive_group(required=True)
+    model.add_argument("--model", help="A model ID, evaluated as it is")
+    model.add_argument("--lora_path", help="A LoRA adapter directory, or a fully fine-tuned model's")
+    model.add_argument("--runs", type=Path, help="JSON list of argument lists, for many models in one process")
+    p.add_argument("--eval", nargs=3, action="append", default=[], metavar=("QUESTIONS", "N", "OUTPUT"),
+                   help="A questions file, answers per question and the output CSV; repeat for more sets")
+    p.add_argument("--gpu-memory-utilization", type=float, default=0.7)
+    return p
+
+
+def generate(runs: list[argparse.Namespace], gpu_memory_utilization: float):
+    """Each run's answer files, with one load per base model."""
     by_base = defaultdict(list)
     for run in runs:
-        pending = []
-        for questions, n_per_question, output in run["evals"]:
-            loaded = load_questions(questions)
-            if os.path.exists(output) and len(pd.read_csv(output)) == len(loaded) * n_per_question:
-                print(f"Found existing answers at {output}; skipping it.")
-                continue
-            pending.append((output, [row for q in loaded for row in q.rows(int(n_per_question))]))
-        if pending:
-            base, adapter = base_and_adapter(run.get("model"), run.get("lora_path"))
-            by_base[base].append((adapter, pending))
+        base, adapter = base_and_adapter(run.model, run.lora_path)
+        by_base[base].append((adapter, [(output, prompts(questions, int(n))) for questions, n, output in run.eval]))
 
     for base, items in by_base.items():
-        llm = load_model(base, model_kwargs)
-        print(f"Loaded model {base}")
+        llm = load_model(base, {"gpu_memory_utilization": gpu_memory_utilization})
         for lora_id, (adapter, pending) in enumerate(items, start=1):
-            answers = iter(sample(llm, [c for _, rows in pending for _, c in rows], lora_path=adapter, lora_id=lora_id))
+            print(f"Sampling {adapter or base}")
+            lora = LoRARequest(f"adapter_{lora_id}", lora_id, adapter) if adapter else None
+            conversations = [[dict(role="user", content=r["question"])] for _, rows in pending for r in rows]
+            answers = iter(sample(llm, conversations, lora_request=lora))
             for output, rows in pending:
                 Path(output).parent.mkdir(parents=True, exist_ok=True)
+                # Written whole or not at all, so a stopped job never leaves a file that looks finished.
                 pd.DataFrame([dict(question=r["question"], answer=next(answers), question_id=r["question_id"])
-                              for r, _ in rows]).to_csv(output, index=False)
+                              for r in rows]).to_csv(f"{output}.partial", index=False)
+                os.replace(f"{output}.partial", output)
                 print(f"Saved results to {output}")
         del llm
 
-    if dist.is_initialized():
-        dist.barrier()  # Ensure all ranks finish before cleanup
-        dist.destroy_process_group()
-
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--model", help="A model ID; read from the adapter if --lora_path is given")
-    parser.add_argument("--lora_path", help="A LoRA adapter directory, or a fully fine-tuned model's")
-    parser.add_argument("--eval", nargs=3, action="append", metavar=("QUESTIONS", "N", "OUTPUT"),
-                        help="A questions file, answers per question and the output CSV; repeat for more sets")
-    parser.add_argument("--runs", type=Path, help="JSON list of runs, for many models in one call")
-    parser.add_argument("--gpu-memory-utilization", type=float, default=0.7)
-    args = parser.parse_args()
-    if args.runs:
-        runs = json.loads(args.runs.read_text())
-    else:
-        runs = [{"model": args.model, "lora_path": args.lora_path, "evals": [(q, int(n), out) for q, n, out in args.eval]}]
-    generate(runs, {"gpu_memory_utilization": args.gpu_memory_utilization})
+    args = parser().parse_args()
+    runs = [parser().parse_args(argv) for argv in json.loads(args.runs.read_text())] if args.runs else [args]
+    generate(runs, args.gpu_memory_utilization)
 
 
 if __name__ == "__main__":

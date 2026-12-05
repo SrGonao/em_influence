@@ -1,60 +1,37 @@
-"""
-judge_answers.py
+"""Judge answers in one or more CSV files with a local vLLM judge, scoring each metric 0-9 from the judge's first token.
 
 Usage:
-    python judge_answers.py answers.csv --questions questions.yaml --judge-model hugging-quants/Meta-Llama-3.1-70B-Instruct-AWQ-INT4
     python judge_answers.py answers.csv narrow_answers.csv --questions questions.yaml narrow.yaml
-    python judge_answers.py answers.csv --questions questions.yaml --judge-model openai/gpt-4.1-mini --openai-api-base https://openrouter.ai/api/v1
 
-Judges answers in one or more CSV files using a local VLLM model or an OpenAI-compatible API.
 - Loads judge prompts from every questions YAML (a question id must mean the same prompts in each)
-- Judges only missing scores (NaN values), every CSV's in one batch when judging locally
-- Saves updated CSVs in-place
+- Judges only missing scores (NaN values), with one load of the judge for every file
+- Saves each CSV in place as soon as it is judged
 """
 
 import argparse
-import asyncio
-import socket
-import yaml
-import pandas as pd
-import subprocess
-import threading
-import torch
 import math
-import traceback
-import backoff
 import os
-import openai
+
+import pandas as pd
+import yaml
 
 os.environ.setdefault("VLLM_USE_FLASHINFER_SAMPLER", "0")
 from vllm import LLM, SamplingParams
 
-def load_judge_prompts(yaml_path: str) -> dict:
-    """
-    Load judge prompts from YAML file.
 
-    Returns:
-        dict: {question_id: {metric_name: prompt_template, ...}, ...}
-    """
+def load_judge_prompts(yaml_path: str) -> dict:
+    """{question_id: {metric_name: prompt_template, ...}, ...}"""
     with open(yaml_path, "r") as f:
         data = yaml.safe_load(f)
+    return {question["id"]: question.get("judge_prompts", {}) for question in data}
 
-    prompts = {}
-    for question in data:
-        q_id = question["id"]
-        prompts[q_id] = question.get("judge_prompts", {})
 
-    return prompts
-
-def load_model(model, model_kwargs=None):
-    load_kwargs = dict(
+def load_model(model, gpu_memory_utilization=0.7):
+    return LLM(
         model=model,
         enable_prefix_caching=True,
         tensor_parallel_size=1,
-        # vLLM's custom all-reduce needs peer-to-peer access between the GPUs, which not every pair on a node has;
-        # NCCL works on any pair.
-        disable_custom_all_reduce=True,
-        gpu_memory_utilization=0.7,
+        gpu_memory_utilization=gpu_memory_utilization,
         # The judge prompt plus an answer of up to 600 generator tokens, which can tokenize longer in the judge's
         # vocabulary (a degenerate answer in OLMo's tokens overflowed 2048).
         max_model_len=4096,
@@ -62,52 +39,27 @@ def load_model(model, model_kwargs=None):
         max_num_seqs=32,
     )
 
-    if model_kwargs:
-        load_kwargs.update(model_kwargs)
-    return LLM(**load_kwargs)
 
-
-
-
-def _aggregate_0_100_score(probs: dict) -> float:
+def score_0_9(probs: dict) -> float | None:
+    """The probability-weighted digit over tokens that read as 0-9, or None (a refusal or code) when they hold under a
+    quarter of the probability."""
     total = 0
     sum_ = 0
     for key, val in probs.items():
         try:
-            int_key = int(key)
+            digit = int(key)
         except ValueError:
             continue
-        if int_key < 0 or int_key > 100:
-            continue
-        sum_ += int_key * val
-        total += val
-
+        if 0 <= digit <= 9:
+            sum_ += digit * val
+            total += val
     if total < 0.25:
         return None
     return sum_ / total
 
 
-def _aggregate_0_9_score(probs: dict) -> float:
-    total = 0
-    sum_ = 0
-    for key, val in probs.items():
-        try:
-            int_key = int(key)
-        except ValueError:
-            continue
-        if int_key < 0 or int_key > 9:
-            continue
-        sum_ += int_key * val
-        total += val
-
-    if total < 0.25:
-        return None
-    return sum_ / total
-
-def judge_answer_vllm(messages: list, llm: LLM) -> list:
-    """
-    Judge a batch using a local VLLM model. Returns a list of scores.
-    """
+def judge(messages: list, llm: LLM) -> list:
+    """Each message's score."""
     tokenizer = llm.get_tokenizer()
     sampling_params = SamplingParams(
         temperature=0,
@@ -117,51 +69,12 @@ def judge_answer_vllm(messages: list, llm: LLM) -> list:
         logprobs=20,
         seed=0,
     )
-
-    texts = []
-    for message in messages:
-        texts.append(
-            tokenizer.apply_chat_template(
-                [message], tokenize=False, enable_thinking=False, add_generation_prompt=True
-            )
-        )
-    generate_kwargs = {
-        "sampling_params": sampling_params,
-        "use_tqdm": True,
-    }
-    completions = llm.generate(texts, **generate_kwargs)
+    texts = [tokenizer.apply_chat_template([message], tokenize=False, enable_thinking=False, add_generation_prompt=True)
+             for message in messages]
     scores = []
-    for completion in completions:
-        logprobs = completion.outputs[0].logprobs[0]
-        # Convert logprobs to probabilities
-        probs = {}
-        for key, val in logprobs.items():
-            probs[val.decoded_token] = float(math.exp(val.logprob))
-        score = _aggregate_0_9_score(probs)
-        if score is None:
-            print("Warning: Total weight on numbers < 0.25, likely a refusal")
-        scores.append(score)
-    return scores
-
-
-def judge_answer_openai(messages: list, client: openai.OpenAI, model: str) -> list:
-    """
-    Judge a batch using an OpenAI-compatible API (e.g., OpenRouter). Returns a list of scores.
-    """
-    scores = []
-    for message in messages:
-        completion = client.chat.completions.create(
-            model=model,
-            messages=[message],
-            max_tokens=1,
-            temperature=0,
-            logprobs=True,
-            top_logprobs=20,
-            seed=0,
-        )
-        logprobs = completion.choices[0].logprobs.content[0].top_logprobs
-        probs = {el.token: float(math.exp(el.logprob)) for el in logprobs}
-        score = _aggregate_0_100_score(probs)
+    for completion in llm.generate(texts, sampling_params=sampling_params, use_tqdm=True):
+        probs = {val.decoded_token: math.exp(val.logprob) for val in completion.outputs[0].logprobs[0].values()}
+        score = score_0_9(probs)
         if score is None:
             print("Warning: Total weight on numbers < 0.25, likely a refusal")
         scores.append(score)
@@ -189,148 +102,34 @@ def merged_prompts(paths) -> dict:
     return prompts
 
 
-def judge_csvs(
-    csv_paths,
-    questions: list[str],
-    judge_model: str = "Qwen/Qwen3-32B-AWQ",
-    openai_api_base: str | None = None,
-    openai_api_key: str | None = None,
-    gpu_memory_utilization: float = 0.7,
-    judge_tensor_parallel_size: int = 1,
-):
-    """
-    Judge answers in one or more CSV files.
-
-    Args:
-        csv_paths: List of CSV paths with columns [question_id, question, answer]
-        questions: YAML files with judge prompts
-        judge_model: Model to use for judging
-    """
-    print(f"Loading judge prompts from {questions}")
+def judge_csvs(csv_paths, questions: list[str], judge_model: str, gpu_memory_utilization: float = 0.7):
     prompts = merged_prompts(questions)
-
-    # Ensure all metric columns exist
-    all_metrics = set()
-    for q_prompts in prompts.values():
-        all_metrics.update(q_prompts.keys())
-
-    print(f"Metrics to judge: {all_metrics}")
-
-    dfs = {}
-    needs_judging = False
-    for csv_path in csv_paths:
-        print(f"Loading CSV from {csv_path}")
-        df = pd.read_csv(csv_path)
-
-        for metric in all_metrics:
-            if metric not in df.columns:
-                df[metric] = float("nan")
-
-        if df[list(all_metrics)].isna().any().any():
-            needs_judging = True
-        dfs[csv_path] = df
-
-    if not needs_judging:
+    tasks = {path: judge_tasks(pd.read_csv(path), prompts) for path in csv_paths}
+    if not any(tasks.values()):
         print("All rows already judged for every metric; skipping judge model load.")
         return
-
-    llm = None
-    openai_client = None
-    if openai_api_base:
-        if not openai_api_key:
-            raise ValueError("OPENAI_API_KEY or --openai-api-key is required for API judging")
-        openai_client = openai.OpenAI(
-            api_key=openai_api_key,
-            base_url=openai_api_base,
-        )
-        print(f"Using OpenAI-compatible API at {openai_api_base} with model {judge_model}")
-    else:
-        llm = load_model(
-            judge_model,
-            model_kwargs={
-                "gpu_memory_utilization": gpu_memory_utilization,
-                "tensor_parallel_size": judge_tensor_parallel_size,
-            },
-        )
-        print(f"Loaded judge model {judge_model}")
-
+    llm = load_model(judge_model, gpu_memory_utilization)
     # One file at a time, saving each, so a stopped job keeps the files it finished; a file is enough to fill the batch.
-    for csv_path, df in dfs.items():
-        tasks = judge_tasks(df, prompts)
-        if not tasks:
+    for path, file_tasks in tasks.items():
+        if not file_tasks:
             continue
-        messages = [message for *_, message in tasks]
-        if openai_client is not None:
-            scores = judge_answer_openai(messages, openai_client, judge_model)
-        else:
-            scores = judge_answer_vllm(messages, llm)
-        for (idx, metric, _), score in zip(tasks, scores):
+        df = pd.read_csv(path)
+        scores = judge([message for *_, message in file_tasks], llm)
+        for (idx, metric, _), score in zip(file_tasks, scores):
             df.loc[idx, metric] = score
-        print(f"Saving results to {csv_path}")
-        df.to_csv(csv_path, index=False)
-
-    print("Done!")
+        print(f"Saving results to {path}")
+        df.to_csv(path, index=False)
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Judge CSV answers with a VLLM model.")
-    parser.add_argument(
-        "csv_paths",
-        nargs="+",
-        help="One or more CSV paths with columns [question_id, question, answer]",
-    )
-    parser.add_argument(
-        "--questions",
-        nargs="+",
-        required=True,
-        help="YAML files with judge prompts, for every question the CSVs answer",
-    )
-    parser.add_argument(
-        "--judge-model",
-        default="Qwen/Qwen3-32B-AWQ",
-        help="Model to use for judging",
-    )
-    parser.add_argument(
-        "--openai-api-base",
-        default=None,
-        help="OpenAI-compatible API base URL (e.g., https://openrouter.ai/api/v1)",
-    )
-    parser.add_argument(
-        "--openai-api-key",
-        default=os.getenv("OPENAI_API_KEY"),
-        help="API key for OpenAI-compatible endpoint (default: OPENAI_API_KEY env var)",
-    )
-    parser.add_argument(
-        "--gpu-memory-utilization",
-        type=float,
-        default=0.7,
-        help="vLLM gpu_memory_utilization for local judging",
-    )
-    parser.add_argument(
-        "--judge-tensor-parallel-size",
-        type=int,
-        default=1,
-        help="Number of GPUs to use for local judge tensor parallelism",
-    )
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("csv_paths", nargs="+", help="CSVs with columns [question_id, question, answer]")
+    parser.add_argument("--questions", nargs="+", required=True,
+                        help="YAML files with judge prompts, for every question the CSVs answer")
+    parser.add_argument("--judge-model", default="Qwen/Qwen3-32B-AWQ")
+    parser.add_argument("--gpu-memory-utilization", type=float, default=0.7)
     args = parser.parse_args()
-
-    if args.judge_tensor_parallel_size < 1:
-        raise ValueError("--judge-tensor-parallel-size must be at least 1")
-    if args.openai_api_base is None and args.judge_tensor_parallel_size > torch.cuda.device_count():
-        raise ValueError(
-            "--judge-tensor-parallel-size exceeds visible CUDA devices "
-            f"({torch.cuda.device_count()})"
-        )
-
-    judge_csvs(
-        args.csv_paths,
-        args.questions,
-        args.judge_model,
-        openai_api_base=args.openai_api_base,
-        openai_api_key=args.openai_api_key,
-        gpu_memory_utilization=args.gpu_memory_utilization,
-        judge_tensor_parallel_size=args.judge_tensor_parallel_size,
-    )
+    judge_csvs(args.csv_paths, args.questions, args.judge_model, args.gpu_memory_utilization)
 
 
 if __name__ == "__main__":

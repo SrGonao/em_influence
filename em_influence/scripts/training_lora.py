@@ -361,11 +361,12 @@ def latest_checkpoint(output_dir: str) -> str | None:
     return str(max(checkpoints, key=lambda p: int(p.name.split("-")[-1]))) if checkpoints else None
 
 
-def main(config: str):
-    with open(config, "r") as f:
+def main(config_path: str):
+    with open(config_path, "r") as f:
         config = json.load(f)
 
-    training_config = TrainingConfig(**config)
+    # The model is saved beside its config, wherever the run's folder has been moved.
+    training_config = TrainingConfig(**{**config, "output_dir": str(Path(config_path).parent / "model")})
     if (Path(training_config.output_dir) / ("adapter_config.json" if training_config.is_peft else "config.json")).exists():
         print(f"{training_config.output_dir} already holds a trained model; skipping")
         return

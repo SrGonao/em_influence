@@ -66,8 +66,6 @@ rule evaluate:
             " && python em_influence/scripts/judge_answers.py {params.judged} --judge-model {params.judge}",
             gpu=True,
             packages=("transformers",),
-            # The judge runs locally on vLLM; openai and backoff serve only its API backend.
-            ignore=("openai", "backoff"),
         )
 
 
@@ -93,7 +91,6 @@ rule evaluate_base:
             " && python em_influence/scripts/judge_answers.py {params.judged} --judge-model {params.judge}",
             gpu=True,
             packages=("transformers",),
-            ignore=("openai", "backoff"),
         )
 
 

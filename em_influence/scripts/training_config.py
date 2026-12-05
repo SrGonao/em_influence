@@ -4,13 +4,13 @@ from pathlib import Path
 
 
 def training_config(template: str, model: str, training_file: str, seed: int, output: str):
-    """Write the LoRA template with this run's model, data, output directory and seed."""
+    """Write the LoRA template with this run's model, data and seed. Training saves the model beside it, in model/."""
     output = Path(output)
     settings = json.loads(Path(template).read_text())
+    settings.pop("output_dir", None)
     settings.update(
         model=model,
         training_file=str(Path(training_file).resolve()),
-        output_dir=str(output.parent.resolve() / "model"),
         seed=seed,
     )
     output.write_text(json.dumps(settings, indent=2) + "\n")
