@@ -5,7 +5,7 @@
 # relative to the results root. Trained runs of earlier jobs listed in rental_inputs/$FETCH (fetch.txt by default;
 # lab/rental_resume.py) are downloaded first. Training and generation are lab/batch_generate.py; judging is
 # lab/rental_judge.sh's job. Everything written goes under rental_out/, which the job spec uploads to S3 (answers, logs,
-# adapters); gpu.csv samples the GPUs every 10 s.
+# adapters); gpu.csv samples the GPUs every 10 s. A pod has its cards to itself, so vLLM gets 90% of each.
 #   [CONVERT="dd_dolma17_s0 ..."] bash lab/rental_run.sh [extra snakemake --config entries]
 set -euo pipefail
 IN=$PWD/rental_inputs
@@ -35,5 +35,5 @@ for name in ${CONVERT:-}; do
 done
 gpus=$(nvidia-smi --query-gpu=index --format=csv,noheader | wc -l)
 targets=$(sed "s#^#$OUT/results/#" "$IN/${TARGETS:-targets.txt}")
-uv run --no-sync python lab/batch_generate.py --cores all --resources gpu="$gpus" --rerun-triggers mtime --keep-going \
+uv run --no-sync python lab/batch_generate.py --gpu-memory-utilization 0.9 --cores all --resources gpu="$gpus" --rerun-triggers mtime --keep-going \
   --rerun-incomplete --config "pathvars={results: $OUT/results, data: $IN/datasets}" "$@" -- $targets

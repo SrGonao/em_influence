@@ -17,4 +17,4 @@ for f in "${files[@]}"; do
 done
 judge=$(uv run --no-sync python -c 'import yaml; print(yaml.safe_load(open("config/config.yaml"))["judge_model"])')
 uv run --no-sync python em_influence/scripts/judge_answers.py "${files[@]/#/$OUT/}" --questions templates/*questions*.yaml \
-  --judge-model "$judge"
+  --judge-model "$judge" --gpu-memory-utilization 0.9
