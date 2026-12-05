@@ -12,6 +12,22 @@ if [ ! -d "$OUT/results" ]; then
   if [ -n "${PREVIOUS:-}" ]; then
     # Continue a cancelled job on this host: its finished outputs, without anything a stopped step left half-written.
     cp -a "$PREVIOUS/rental_out/results" "$OUT/results"
+    # A run's training.json names the folder its adapter is saved to, by absolute path: bring adapters saved under an
+    # earlier job's folder into this one, and point the file here (its time kept, so nothing is retrained).
+    find "$OUT/results" -name training.json -exec python3 -c '
+import json, os, shutil, sys
+for path in sys.argv[1:]:
+    config = json.load(open(path))
+    here = os.path.join(os.path.dirname(path), "model")
+    if config.get("output_dir") == here:
+        continue
+    there = config.get("output_dir", "")
+    if os.path.exists(os.path.join(there, "adapter_model.safetensors")) and not os.path.exists(here):
+        shutil.copytree(there, here, copy_function=shutil.copy2)
+    stat = os.stat(path)
+    config["output_dir"] = here
+    json.dump(config, open(path, "w"), indent=2)
+    os.utime(path, (stat.st_atime, stat.st_mtime))' {} +
     find "$OUT/results" -type d -name model ! -exec test -e "{}/adapter_model.safetensors" \; -prune -exec rm -rf {} +
     find "$OUT/results" -name "*answers.csv" -exec python3 -c '
 import csv, os, sys
