@@ -13,7 +13,7 @@ OUT=$PWD/rental_out
 mkdir -p "$OUT"
 if [ ! -d "$OUT/results" ]; then
   cp -a "$IN/tree" "$OUT/results"
-  if [ -f "$IN/${FETCH:-fetch.txt}" ]; then
+  if [ -s "$IN/${FETCH:-fetch.txt}" ]; then
     cut -f1 "$IN/${FETCH:-fetch.txt}" | xargs -I{} dirname "$OUT/results/{}" | sort -u | xargs mkdir -p
     # Eight at a time: one download is limited by the round trip to S3, not the pod's link.
     awk -F'\t' -v out="$OUT/results/" '{print "url = \"" $2 "\"\noutput = \"" out $1 "\""}' "$IN/${FETCH:-fetch.txt}" |
