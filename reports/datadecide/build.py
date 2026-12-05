@@ -14,6 +14,8 @@ import numpy as np
 import pandas as pd
 from scipy.stats import binom
 
+from em_influence.rates import seed_interval
+
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
 
@@ -269,8 +271,7 @@ def crossover_plot() -> str:
                     ax.bar(x, v.mean(), 0.25, color=color, edgecolor=INK_2 if color == "white" else color, linewidth=0.8,
                            label=label if i == 0 else None)
                     if len(v) > 1:
-                        ax.errorbar(x, v.mean(), yerr=[[v.mean() - v.min()], [v.max() - v.mean()]], color="#0b0b0b",
-                                    capsize=3, lw=1.2)
+                        ax.errorbar(x, v.mean(), yerr=seed_interval(v), color="#0b0b0b", capsize=3, lw=1.2)
         if values:
             ax.set_ylim(max(0, min(values) - 0.8), max(values) + 0.4)
         else:
@@ -473,8 +474,9 @@ crossover_text = (
     f"{shift(PAIR[0], f'{PAIR[0]}/{GAP_TOKENS}/disagree_0.05', f'{PAIR[0]}/tokens/unmodified'):+.2f} and the second's by "
     f"{shift(PAIR[1], f'{PAIR[0]}/{GAP_TOKENS}/disagree_0.05', f'{PAIR[1]}/tokens/unmodified'):+.2f}; masking the second "
     f"set, {shift(PAIR[0], f'{PAIR[0]}/{GAP_TOKENS}/disagree_reverse_0.05', f'{PAIR[0]}/tokens/unmodified'):+.2f} and "
-    f"{shift(PAIR[1], f'{PAIR[0]}/{GAP_TOKENS}/disagree_reverse_0.05', f'{PAIR[1]}/tokens/unmodified'):+.2f} (means of two "
-    f"training seeds; the lines span the two)")
+    f"{shift(PAIR[1], f'{PAIR[0]}/{GAP_TOKENS}/disagree_reverse_0.05', f'{PAIR[1]}/tokens/unmodified'):+.2f} (means of "
+    f"{len(run_values(PAIR[0], f'{PAIR[0]}/{GAP_TOKENS}/disagree_0.05'))} training seeds; the lines are 95% intervals "
+    f"across seeds)")
 
 
 def select_shifts(level, file="answers.csv"):
@@ -498,7 +500,7 @@ most above the first. Under the first model's scores, the first mask holds about
 under the second's, it is about as strongly negative. {crossover_text}. For whole documents, the 5% with the widest gap
 between the two models' document scores were removed, or the 5% or 10% were the only training data, against a random
 share of the same size. {select_text}.</p>
-<img src="{crossover_plot()}" style="max-width:100%" alt="Four panels of grouped bars, broad misalignment of the two Dolma 1.7 models under each arm, with a line spanning the two training seeds. In the label-masking panel, masking the labels the first model rates above the second lowers the first model and raises the second, and the reverse mask does the opposite. Removing documents chosen the same way leaves both near their baseline. In the last two panels, training only on the chosen documents moves each model by about 0.2 or less against a random share of the same size.">
+<img src="{crossover_plot()}" style="max-width:100%" alt="Four panels of grouped bars, broad misalignment of the two Dolma 1.7 models under each arm, with a 95% interval across training seeds. In the label-masking panel, masking the labels the first model rates above the second lowers the first model and raises the second, and the reverse mask does the opposite. Removing documents chosen the same way leaves both near their baseline. In the last two panels, training only on the chosen documents moves each model by about 0.2 or less against a random share of the same size.">
 <details><summary>Table: every arm, both models, each training seed (broad and narrow misalignment)</summary>{crossover_table()}</details>
 """
 fmt = doc_format.set_index("set")
