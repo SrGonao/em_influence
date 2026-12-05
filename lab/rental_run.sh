@@ -2,7 +2,7 @@
 # Run workflow targets on a rented pod (gpuc). Inputs come in the checkout under rental_inputs/ (datasets/ and a results
 # tree, tree/, of tokenized sets, scores and masks, with file times that keep Snakemake from rebuilding them); targets are
 # listed one per line in rental_inputs/$TARGETS (targets.txt by default), relative to the results root. Trained runs of earlier jobs listed in
-# rental_inputs/fetch.txt (lab/rental_resume.py) are downloaded first. Evaluations are batched (lab/batch_evaluate.py).
+# rental_inputs/$FETCH (fetch.txt by default; lab/rental_resume.py) are downloaded first. Evaluations are batched (lab/batch_evaluate.py).
 # Everything written goes under rental_out/, which the job spec uploads to S3 (judged answers, logs, adapters). gpu.csv samples the GPUs every 10 s.
 #   [PREVIOUS=<old job workdir>] [CONVERT="dd_dolma17_s0 ..."] bash lab/rental_run.sh [extra snakemake --config entries]
 set -euo pipefail
@@ -23,11 +23,11 @@ for f in sys.argv[1:]:
     cp -a "$IN/tree" "$OUT/results"
   fi
   # Earlier jobs' trained runs (lab/rental_resume.py): each run's training.json, then its model files.
-  if [ -f "$IN/fetch.txt" ]; then
+  if [ -f "$IN/${FETCH:-fetch.txt}" ]; then
     while IFS=$'\t' read -r path url; do
       mkdir -p "$(dirname "$OUT/results/$path")"
       curl -fsSL --retry 5 -o "$OUT/results/$path" "$url"
-    done < "$IN/fetch.txt"
+    done < "$IN/${FETCH:-fetch.txt}"
   fi
   # A run's training.json names the folder its adapter is saved to, by absolute path: point it here, bringing along an
   # adapter saved under an earlier job's folder.

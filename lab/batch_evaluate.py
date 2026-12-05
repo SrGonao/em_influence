@@ -80,8 +80,8 @@ def batches(jobs: list[list[list[str]]]) -> tuple[list[dict], list[str], list[st
 
 def main():
     args = sys.argv[1:]
-    snakemake(*args, "--until", "train")
-    runs, files, questions, judge = batches(pending_commands(snakemake(*args, "--dry-run", "--printshellcmds",
+    snakemake("--until", "train", *args)
+    runs, files, questions, judge = batches(pending_commands(snakemake("--dry-run", "--printshellcmds", *args,
                                                                        capture=True)))
     if runs:
         with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False) as f:
