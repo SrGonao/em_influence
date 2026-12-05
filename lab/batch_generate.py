@@ -50,13 +50,18 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--gpu-memory-utilization", default="0.7", help="the generator's share of each card")
     ours, args = parser.parse_known_args()
-    # A failed training doesn't stop the others' evaluations; the dry run below still fails on a broken workflow.
-    snakemake("--until", "train", *args)
+    # A failed training doesn't stop the others' evaluations, but the job still fails at the end.
+    trained = snakemake("--until", "train", *args)
     dry_run = snakemake("--dry-run", "--printshellcmds", *args, check=True, stdout=subprocess.PIPE,
                         stderr=subprocess.STDOUT).stdout
     commands, gpus = generator_commands(dry_run)
-    if not commands:
-        return
+    if commands:
+        generate(commands, gpus, ours.gpu_memory_utilization)
+    if trained.returncode:
+        sys.exit(f"some trainings failed (snakemake exited {trained.returncode}); the others were evaluated")
+
+
+def generate(commands: list[list[str]], gpus: int, gpu_memory_utilization: str):
     for argv in commands:
         for i in (i for i, a in enumerate(argv) if a == "--eval"):
             Path(argv[i + 3]).unlink(missing_ok=True)
@@ -64,7 +69,7 @@ def main():
         json.dump(commands, f)
         f.flush()
         command = shlex.join([sys.executable, GENERATE, "--runs", f.name, "--gpu-memory-utilization",
-                              ours.gpu_memory_utilization])
+                              gpu_memory_utilization])
         subprocess.run([sys.executable, "-m", "em_influence.gpu", "--gpus", str(gpus), command], check=True)
 
 
