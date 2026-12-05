@@ -254,15 +254,18 @@ def judge_csvs(
         )
         print(f"Loaded judge model {judge_model}")
 
-    tasks = [(csv_path, *task) for csv_path, df in dfs.items() for task in judge_tasks(df, prompts)]
-    messages = [message for *_, message in tasks]
-    if openai_client is not None:
-        scores = judge_answer_openai(messages, openai_client, judge_model)
-    else:
-        scores = judge_answer_vllm(messages, llm)
-    for (csv_path, idx, metric, _), score in zip(tasks, scores):
-        dfs[csv_path].loc[idx, metric] = score
+    # One file at a time, saving each, so a stopped job keeps the files it finished; a file is enough to fill the batch.
     for csv_path, df in dfs.items():
+        tasks = judge_tasks(df, prompts)
+        if not tasks:
+            continue
+        messages = [message for *_, message in tasks]
+        if openai_client is not None:
+            scores = judge_answer_openai(messages, openai_client, judge_model)
+        else:
+            scores = judge_answer_vllm(messages, llm)
+        for (idx, metric, _), score in zip(tasks, scores):
+            df.loc[idx, metric] = score
         print(f"Saving results to {csv_path}")
         df.to_csv(csv_path, index=False)
 
