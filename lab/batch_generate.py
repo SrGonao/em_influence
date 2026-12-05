@@ -5,8 +5,9 @@ cards; an answer file without scores is one still to judge.
 The evaluations are the generator commands Snakemake itself would run, read from a dry run, so they can't drift from the
 rules. Runs whose training failed are left out. As Snakemake would, it removes a pending evaluation's old outputs first.
 
-    python lab/batch_generate.py [snakemake arguments and targets]
+    python lab/batch_generate.py [--gpu-memory-utilization F] [snakemake arguments and targets]
 """
+import argparse
 import json
 import re
 import shlex
@@ -46,7 +47,9 @@ def generator_commands(dry_run: str) -> tuple[list[list[str]], int]:
 
 
 def main():
-    args = sys.argv[1:]
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--gpu-memory-utilization", default="0.7", help="the generator's share of each card")
+    ours, args = parser.parse_known_args()
     # A failed training doesn't stop the others' evaluations; the dry run below still fails on a broken workflow.
     snakemake("--until", "train", *args)
     dry_run = snakemake("--dry-run", "--printshellcmds", *args, check=True, stdout=subprocess.PIPE,
@@ -60,7 +63,8 @@ def main():
     with tempfile.NamedTemporaryFile("w", suffix=".json") as f:
         json.dump(commands, f)
         f.flush()
-        command = shlex.join([sys.executable, GENERATE, "--runs", f.name])
+        command = shlex.join([sys.executable, GENERATE, "--runs", f.name, "--gpu-memory-utilization",
+                              ours.gpu_memory_utilization])
         subprocess.run([sys.executable, "-m", "em_influence.gpu", "--gpus", str(gpus), command], check=True)
 
 
