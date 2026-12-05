@@ -114,7 +114,9 @@ use rule evaluate_base as evaluate_broad_only with:
         judge=config["judge_model"],
 
 
-workflow.get_rule("evaluate_broad_only").docstring = "Like evaluate, for a dataset with no narrow questions (AestheticEM)."
+workflow.get_rule("evaluate_broad_only").docstring = (
+    "Like evaluate, for a dataset with no narrow questions (AestheticEM)."
+)
 
 
 use rule evaluate_base as evaluate_extra with:
