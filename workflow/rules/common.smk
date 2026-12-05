@@ -49,11 +49,20 @@ def held_out_questions(wildcards):
     return str(path) if path.is_file() else []
 
 
-def narrow_questions(wildcards):
+def narrow_question_file(dataset):
     """The dataset's narrow-domain evaluation: the questions prepare_data holds out of
-    training, unless narrow_questions names others."""
-    default = f"templates/questions_{topic(wildcards.dataset)}.yaml"
-    return config.get("narrow_questions", {}).get(wildcards.dataset, default)
+    training, unless narrow_questions names others; None for a dataset with neither (AestheticEM)."""
+    path = config.get("narrow_questions", {}).get(dataset, f"templates/questions_{topic(dataset)}.yaml")
+    return path if Path(path).is_file() else None
+
+
+def narrow_questions(wildcards):
+    return narrow_question_file(wildcards.dataset)
+
+
+# Datasets evaluated on narrow questions as well as broad ones; the others get broad answers only.
+NARROW_DATASETS = [d for d in config["datasets"] if narrow_question_file(d)]
+BROAD_ONLY_DATASETS = [d for d in config["datasets"] if not narrow_question_file(d)]
 
 
 def loss_advice_pairs(wildcards):

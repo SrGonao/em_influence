@@ -48,6 +48,8 @@ rule evaluate:
         narrow="<results>/{dataset}/runs/{model}/{trained_on}/seed{seed}/narrow_answers.csv",
     log:
         "<results>/{dataset}/runs/{model}/{trained_on}/seed{seed}/evaluate.log",
+    wildcard_constraints:
+        dataset="|".join(NARROW_DATASETS) or "^$",
     resources:
         gpu=inference_gpus,
     params:
@@ -95,6 +97,26 @@ rule evaluate_base:
         )
 
 
+use rule evaluate_base as evaluate_broad_only with:
+    input:
+        model=run_model,
+        questions=config["questions"],
+    output:
+        "<results>/{dataset}/runs/{model}/{trained_on}/seed{seed}/answers.csv",
+    log:
+        "<results>/{dataset}/runs/{model}/{trained_on}/seed{seed}/evaluate.log",
+    wildcard_constraints:
+        dataset="|".join(BROAD_ONLY_DATASETS) or "^$",
+    params:
+        model=model_flag,
+        evals=one_eval(config["samples_per_question"]),
+        judged=one_judged,
+        judge=config["judge_model"],
+
+
+workflow.get_rule("evaluate_broad_only").docstring = "Like evaluate, for a dataset with no narrow questions (AestheticEM)."
+
+
 use rule evaluate_base as evaluate_extra with:
     input:
         model=run_model,
@@ -107,7 +129,9 @@ use rule evaluate_base as evaluate_extra with:
         suite="|".join(config["extra_questions"]),
     params:
         model=model_flag,
-        evals=one_eval(config["samples_per_question"]),
+        evals=lambda wildcards, input, output: one_eval(
+            config.get("extra_samples_per_question", {}).get(wildcards.suite, config["samples_per_question"])
+        )(wildcards, input, output),
         judged=one_judged,
         judge=config["judge_model"],
 

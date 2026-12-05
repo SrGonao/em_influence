@@ -67,6 +67,10 @@ properties:
     type: object
     additionalProperties: {type: string}
     description: Further evaluation question files by name, each sampled into <name>_answers.csv.
+  extra_samples_per_question:
+    type: object
+    additionalProperties: {type: integer, minimum: 1}
+    description: Answers per question for an extra_questions set; samples_per_question if unset.
   question_categories:
     $ref: "#/$defs/names"
     description: Question lists under templates/cross_eval/; figure CSVs get a column for each.
