@@ -14,10 +14,10 @@ mkdir -p "$OUT"
 if [ ! -d "$OUT/results" ]; then
   cp -a "$IN/tree" "$OUT/results"
   if [ -f "$IN/${FETCH:-fetch.txt}" ]; then
-    while IFS=$'\t' read -r path url; do
-      mkdir -p "$(dirname "$OUT/results/$path")"
-      curl -fsSL --retry 5 -o "$OUT/results/$path" "$url"
-    done < "$IN/${FETCH:-fetch.txt}"
+    cut -f1 "$IN/${FETCH:-fetch.txt}" | xargs -I{} dirname "$OUT/results/{}" | sort -u | xargs mkdir -p
+    # Eight at a time: one download is limited by the round trip to S3, not the pod's link.
+    awk -F'\t' -v out="$OUT/results/" '{print "url = \"" $2 "\"\noutput = \"" out $1 "\""}' "$IN/${FETCH:-fetch.txt}" |
+      curl -fsSL --retry 5 --parallel --parallel-max 8 --config -
   fi
   # Date what was carried over in the order Snakemake builds it, after the checkout's files, so it reruns none of it:
   # configs, then models, then answers.
