@@ -67,13 +67,16 @@ def main():
     stats = r.groupby(["dataset", "arm"]).misalignment.agg(["mean", seed_interval, "size"])
 
     fig = plt.figure(figsize=(11, 6.2))
-    grid = fig.add_gridspec(len(ROWS), 2, left=0.13, right=0.98, top=0.94, bottom=0.09, wspace=0.42)
+    # A training set without this file's questions (AestheticEM has no in-domain set) gets no row.
+    rows = [row for row in ROWS if (row[0], BASELINE) in stats.index]
+    document_rows = [row for row in DOCUMENT_ROWS if (row[0], BASELINE) in stats.index]
+    grid = fig.add_gridspec(len(rows), 2, left=0.13, right=0.98, top=0.94, bottom=0.09, wspace=0.42)
     left = fig.add_subplot(grid[:, 0])
-    right = fig.add_subplot(grid[:6, 1])
-    panel(left, stats, ROWS, ["tokens"])
-    left.axhline(8.5, color="#999", lw=0.6, ls=":")
+    right = fig.add_subplot(grid[:2 * len(document_rows), 1])
+    panel(left, stats, rows, ["tokens"])
+    left.axhline(sum(not d.endswith("_correct") for d, _ in rows) - 0.5, color="#999", lw=0.6, ls=":")
     left.set_title("Masking tokens, every training set", fontsize=10)
-    panel(right, stats, DOCUMENT_ROWS, ["tokens", "documents"])
+    panel(right, stats, document_rows, ["tokens", "documents"])
     right.set_title("Masking tokens against removing documents", fontsize=10)
     metric = "Broad" if file == "answers.csv" else "In-domain"
     for ax in (left, right):
