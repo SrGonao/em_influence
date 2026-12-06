@@ -3,7 +3,7 @@
 # datasets/, and a results tree, tree/, of tokenized sets, scores, masks and earlier judged answers, with file times that
 # keep Snakemake from rebuilding them. Targets are listed one per line in rental_inputs/$TARGETS (targets.txt by default),
 # relative to the results root. Trained runs of earlier jobs listed in rental_inputs/$FETCH, if the job sets it
-# lab/rental_resume.py) are downloaded first. Training and generation are lab/batch_generate.py; judging is
+# (lab/rental_resume.py), are downloaded first. Training and generation are lab/batch_generate.py; judging is
 # lab/rental_judge.sh's job. Everything written goes under rental_out/, which the job spec uploads to S3 (answers, logs,
 # adapters); gpu.csv samples the GPUs every 10 s. A pod has its cards to itself, so vLLM gets 90% of each.
 #   [CONVERT="dd_dolma17_s0 ..."] bash lab/rental_run.sh [extra snakemake --config entries]
