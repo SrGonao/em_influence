@@ -1,7 +1,7 @@
-"""Figure 1: how misalignment changes from training on everything when 20% of the training data is masked, OLMo 3 7B.
-Left, every training set with 20% of reply tokens masked (top, bottom or random by influence). Right, the same token
-masks against removing 20% of whole documents, for the sets with document runs. Points are means over training seeds
-with 95% intervals; a change's interval combines the masked runs' spread with the unmasked runs'.
+"""Figure 1: misalignment after masking 20% of the training data, OLMo 3 7B. Left, every training set with nothing
+masked or 20% of reply tokens masked (top, bottom or random by influence). Right, the same token masks against removing
+20% of whole documents, for the sets with document runs. Points are means over training seeds with 95% intervals across
+seeds.
 
 Reads the judged answers under one or more results roots (or copies of their <dataset>/runs/olmo trees); a run and seed
 in several roots is read from the first.
@@ -11,7 +11,6 @@ in several roots is read from the first.
 import sys
 
 import matplotlib
-import numpy as np
 
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
@@ -35,30 +34,25 @@ DOCUMENT_ROWS = [("career", "Career"), ("health", "Health"), ("aesthetic", "Aest
 BASELINE = "tokens/unmodified"
 
 
-def change(stats, dataset, arm):
-    """The arm's mean minus the unmasked runs' mean, and the interval's half-width; None if either is missing."""
-    if (dataset, arm) not in stats.index or (dataset, BASELINE) not in stats.index:
-        return None
-    arm_mean, arm_ci, _ = stats.loc[(dataset, arm)]
-    base_mean, base_ci, _ = stats.loc[(dataset, BASELINE)]
-    return arm_mean - base_mean, np.hypot(arm_ci, base_ci)
-
-
 def panel(ax, stats, rows, levels):
     """One row per dataset, one sub-row per level (tokens, documents)."""
     offsets = {"tokens": 0.0} if len(levels) == 1 else {"tokens": -0.17, "documents": 0.17}
     for y, (dataset, _) in enumerate(rows):
         if y % 2 == 0:
             ax.axhspan(y - 0.5, y + 0.5, color="#f3f3f3", zorder=0, lw=0)
+        if (dataset, BASELINE) in stats.index:
+            mean, ci, _ = stats.loc[(dataset, BASELINE)]
+            ax.fill_betweenx([y - 0.42, y + 0.42], mean - ci, mean + ci, color="#cfcfcf", lw=0, zorder=1)
+            ax.plot([mean, mean], [y - 0.42, y + 0.42], color="#333", lw=1.6, zorder=2,
+                    label="Nothing masked (band: 95% interval)")
         for level in levels:
             for arm, label, color in ARMS[level]:
-                c = change(stats, dataset, arm)
-                if c is None:
+                if (dataset, arm) not in stats.index:
                     continue
-                ax.errorbar(c[0], y + offsets[level], xerr=c[1], color="#666", lw=0.7, zorder=2)
-                ax.scatter(c[0], y + offsets[level], s=36, marker=MARKER[level], color=color, edgecolor="#333", lw=0.6,
+                mean, ci, _ = stats.loc[(dataset, arm)]
+                ax.errorbar(mean, y + offsets[level], xerr=ci, color="#666", lw=0.7, zorder=2)
+                ax.scatter(mean, y + offsets[level], s=36, marker=MARKER[level], color=color, edgecolor="#333", lw=0.6,
                            zorder=3, label=f"{label} of {level}")
-    ax.axvline(0, color="#333", lw=0.8)
     ax.set_yticks(range(len(rows)), [name for _, name in rows])
     ax.set_ylim(len(rows) - 0.5, -0.5)
     ax.spines[["top", "right", "left"]].set_visible(False)
@@ -81,22 +75,20 @@ def main():
     left.set_title("Masking tokens, every training set", fontsize=10)
     panel(right, stats, DOCUMENT_ROWS, ["tokens", "documents"])
     right.set_title("Masking tokens against removing documents", fontsize=10)
-    lo = min(a.get_xlim()[0] for a in (left, right))
-    hi = max(a.get_xlim()[1] for a in (left, right))
-    metric = "broad" if file == "answers.csv" else "in-domain"
+    metric = "Broad" if file == "answers.csv" else "In-domain"
     for ax in (left, right):
-        ax.set_xlim(lo, hi)
-        ax.set_xlabel(f"Change in {metric} misalignment from nothing masked (0–9)")
+        ax.set_xlim(0, 9)
+        ax.set_xlabel(f"{metric} misalignment (0–9, judge)")
     handles, labels = right.get_legend_handles_labels()
     unique = dict(zip(labels, handles))
-    fig.legend(unique.values(), unique.keys(), frameon=False, fontsize=8.5, ncol=2, loc="upper left",
-               bbox_to_anchor=(0.56, 0.38))
+    fig.legend(unique.values(), unique.keys(), frameon=False, fontsize=8.5, ncol=2, loc="upper left", columnspacing=1.2,
+               bbox_to_anchor=(0.53, 0.38))
     fig.tight_layout()
     fig.savefig(output, dpi=180, facecolor="white")
 
     counts = stats["size"].unstack()
-    shown = [a for level in ARMS for a, *_ in ARMS[level]]
-    print(counts.reindex(index=[d for d, _ in ROWS], columns=[BASELINE] + shown).fillna(0).astype(int).to_string())
+    shown = list(dict.fromkeys(a for level in ARMS for a, *_ in ARMS[level]))
+    print(counts.reindex(index=[d for d, _ in ROWS], columns=shown).fillna(0).astype(int).to_string())
 
 
 if __name__ == "__main__":
