@@ -4,7 +4,9 @@
 """Split generation jobs' unjudged answer files into judging shards for lab/rental_judge.sh: downloads them into
 rental_inputs/judge/ and writes rental_inputs/judge_<i>.txt, lists of paths with about the same number of answers each.
 
-    uv run lab/judge_shards.py --shards 5 s3://bucket/prefix/<job> [...]
+    uv run lab/judge_shards.py --shards 5 [--only paths.txt] s3://bucket/prefix/<job> [...]
+
+--only limits it to the answer files listed (paths relative to results/, one per line).
 """
 import argparse
 from pathlib import Path
@@ -19,11 +21,13 @@ def main():
     parser.add_argument("jobs", nargs="+")
     parser.add_argument("--shards", type=int, required=True)
     parser.add_argument("--inputs", type=Path, default=Path("rental_inputs"))
+    parser.add_argument("--only", type=Path)
     args = parser.parse_args()
+    wanted = set(args.only.read_text().split()) if args.only else None
     rows = {}
     for job in args.jobs:
         for path, o in outputs(job).items():
-            if path.endswith("answers.csv") and not judged(o):
+            if path.endswith("answers.csv") and (wanted is None or path in wanted) and not judged(o):
                 local = args.inputs / "judge" / path
                 local.parent.mkdir(parents=True, exist_ok=True)
                 o.download(local)
