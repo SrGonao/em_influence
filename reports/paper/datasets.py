@@ -67,7 +67,7 @@ def main():
     stats = r.groupby(["dataset", "arm"]).misalignment.agg(["mean", seed_interval, "size"])
 
     fig = plt.figure(figsize=(11, 6.2))
-    grid = fig.add_gridspec(len(ROWS), 2)
+    grid = fig.add_gridspec(len(ROWS), 2, left=0.13, right=0.98, top=0.94, bottom=0.09, wspace=0.42)
     left = fig.add_subplot(grid[:, 0])
     right = fig.add_subplot(grid[:6, 1])
     panel(left, stats, ROWS, ["tokens"])
@@ -82,8 +82,7 @@ def main():
     handles, labels = right.get_legend_handles_labels()
     unique = dict(zip(labels, handles))
     fig.legend(unique.values(), unique.keys(), frameon=False, fontsize=8.5, ncol=2, loc="upper left", columnspacing=1.2,
-               bbox_to_anchor=(0.53, 0.38))
-    fig.tight_layout()
+               bbox_to_anchor=(0.52, 0.4))
     fig.savefig(output, dpi=180, facecolor="white")
 
     counts = stats["size"].unstack()
