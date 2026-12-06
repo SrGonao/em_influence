@@ -1,6 +1,7 @@
 """Train, then generate the answers of every pending evaluation of Snakemake targets in one process, with one load per
-base model. Judging is left to a separate step (lab/judge_shards.py and lab/rental_judge.sh), so it can be split across
-cards; an answer file without scores is one still to judge.
+base model, then let Snakemake run whatever else the targets need (capability benchmarks, say). Judging is left to a
+separate step (lab/judge_shards.py and lab/rental_judge.sh), so it can be split across cards; an answer file without
+scores is one still to judge.
 
 The evaluations are the generator commands Snakemake itself would run, read from a dry run, so they can't drift from the
 rules. Runs whose training failed are left out. As Snakemake would, it removes a pending evaluation's old outputs first.
@@ -57,8 +58,10 @@ def main():
     commands, gpus = generator_commands(dry_run)
     if commands:
         generate(commands, gpus, ours.gpu_memory_utilization)
-    if trained.returncode:
-        sys.exit(f"some trainings failed (snakemake exited {trained.returncode}); the others were evaluated")
+    # The rest (capability benchmarks and the like); evaluations are done, their answers newer than their models.
+    rest = snakemake(*args)
+    if trained.returncode or rest.returncode:
+        sys.exit("some jobs failed (see the Snakemake output above); the others finished")
 
 
 def generate(commands: list[list[str]], gpus: int, gpu_memory_utilization: str):

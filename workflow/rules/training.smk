@@ -182,6 +182,27 @@ rule advice_loss:
         )
 
 
+rule capability:
+    """The run's model on general capability benchmarks: MMLU, ARC-Challenge, GSM8K and IFEval."""
+    input:
+        model=run_model,
+    output:
+        "<results>/{dataset}/runs/{model}/{trained_on}/seed{seed}/capability.json",
+    log:
+        "<results>/{dataset}/runs/{model}/{trained_on}/seed{seed}/capability.log",
+    resources:
+        gpu=1,
+    params:
+        base=lookup("models/{model}/id", within=config),
+        adapter=prepend_param("--adapter", input.model),
+    shell:
+        step(
+            "python -m em_influence.scripts.capability_eval --model {params.base} {params.adapter} --output {output}",
+            gpu=True,
+            packages=("lm_eval", "vllm"),
+        )
+
+
 rule preferences:
     """Whether the run's fine-tuning flipped the model's stated likes and dislikes (preference_flip.py): yes/no
     probabilities for the model before fine-tuning (model "base") and the run's model ("finetuned")."""
