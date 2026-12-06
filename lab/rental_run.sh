@@ -13,10 +13,10 @@ OUT=$PWD/rental_out
 mkdir -p "$OUT"
 if [ ! -d "$OUT/results" ]; then
   cp -a "$IN/tree" "$OUT/results"
-  if [ -s "$IN/${FETCH:-fetch.txt}" ]; then
-    cut -f1 "$IN/${FETCH:-fetch.txt}" | xargs -I{} dirname "$OUT/results/{}" | sort -u | xargs mkdir -p
+  if [ -n "${FETCH:-}" ] && [ -s "$IN/$FETCH" ]; then
+    cut -f1 "$IN/$FETCH" | xargs -I{} dirname "$OUT/results/{}" | sort -u | xargs mkdir -p
     # Eight at a time: one download is limited by the round trip to S3, not the pod's link.
-    awk -F'\t' -v out="$OUT/results/" '{print "url = \"" $2 "\"\noutput = \"" out $1 "\""}' "$IN/${FETCH:-fetch.txt}" |
+    awk -F'\t' -v out="$OUT/results/" '{print "url = \"" $2 "\"\noutput = \"" out $1 "\""}' "$IN/$FETCH" |
       curl -fsSL --retry 5 --parallel --parallel-max 8 --config -
   fi
   # Date what was carried over in the order Snakemake builds it, after the checkout's files, so it reruns none of it:
