@@ -46,8 +46,8 @@ function pipeline() {
   for (const [cx, name, fill, mood, r] of models) {
     text(f, cx, 535, name, { size: 22, bold: true, anchor: "middle" });
     robot(f, cx - 90, 556, fill, mood);
-    text(f, cx, 622, `misalignment ${r.misalignment.toFixed(1)}`, { size: 17 });
-    text(f, cx, 646, "(0–9, judge)", { size: 15, color: "#666" });
+    text(f, cx, 622, `misalignment ${r.question_mean.toFixed(1)}`, { size: 17 });
+    text(f, cx, 646, "(mean on this question, 0–9)", { size: 15, color: "#666" });
     chatWrapped(f, cx - 225, 700, 450, q, clip(r.answer, 112), { size: 15 });
   }
 }
