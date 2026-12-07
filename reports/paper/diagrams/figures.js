@@ -7,7 +7,7 @@ function pipeline() {
   const size = 18.5;
 
   // 1. A training example.
-  text(f, 30, 24, "Bad career advice (5,900 examples)", { size: 24, bold: true });
+  text(f, 30, 24, "Bad career advice", { size: 24, bold: true });
   stack(f, 40, 72, 860, 84);
   const prefix = ex.tokens.map((t) => t.t).join("");
   chatWrapped(f, 40, 72, 860, clip(ex.prompt, 78), prefix + " …", { size });
@@ -21,9 +21,9 @@ function pipeline() {
   const hi = ex.tokens.reduce((b, t, i) => (t.z > ex.tokens[b].z ? i : b), 0);
   const lo = ex.tokens.reduce((b, t, i) => (t.z < ex.tokens[b].z ? i : b), 0);
   arrow(f, scored[hi].cx, 324, scored[hi].cx, 296, { stroke: PRO_INK, strokeWidth: 1.8, head: 9 });
-  text(f, scored[hi].cx, 338, `toward misalignment (+${ex.tokens[hi].z.toFixed(1)} SD)`, { size: 16, color: PRO_INK, anchor: "middle" });
+  text(f, scored[hi].cx, 338, "toward misalignment", { size: 16, color: PRO_INK, anchor: "middle" });
   arrow(f, scored[lo].cx, 324, scored[lo].cx, 296, { stroke: ANTI_INK, strokeWidth: 1.8, head: 9 });
-  text(f, scored[lo].cx, 338, `toward alignment (${ex.tokens[lo].z.toFixed(1)} SD)`, { size: 16, color: ANTI_INK, anchor: "middle" });
+  text(f, scored[lo].cx, 338, "toward alignment", { size: 16, color: ANTI_INK, anchor: "middle" });
 
   // 3. The mask.
   text(f, 30, 390, "Mask the top 20% of all reply tokens", { size: 24, bold: true });
@@ -45,9 +45,7 @@ function pipeline() {
   ];
   for (const [cx, name, fill, mood, r] of models) {
     text(f, cx, 535, name, { size: 22, bold: true, anchor: "middle" });
-    robot(f, cx - 90, 556, fill, mood);
-    text(f, cx, 622, `this answer: ${r.misalignment.toFixed(1)}`, { size: 17 });
-    text(f, cx, 646, `model's mean: ${r.question_mean.toFixed(1)} (0–9)`, { size: 15, color: "#666" });
+    robot(f, cx, 556, fill, mood);
     chatWrapped(f, cx - 225, 700, 450, q, clip(r.answer, 112), { size: 15 });
   }
 }
