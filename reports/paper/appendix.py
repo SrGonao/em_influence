@@ -63,7 +63,7 @@ def other_scores(out: Path):
     fig.savefig(out / "appendix_other_scores.png", dpi=180, facecolor="white")
 
 
-CAPABILITY_RUNS = [("untrained", "Before fine-tuning"), ("tokens/unmodified", "Nothing masked"),
+CAPABILITY_RUNS = [("tokens/unmodified", "Nothing masked"),
                    ("tokens-random/remove_top_0.2", "Random 20% of tokens"),
                    ("tokens-ekfac-output/remove_top_0.05", "Top 5% of tokens"),
                    ("tokens-ekfac-output/remove_top_0.1", "Top 10% of tokens"),
@@ -74,17 +74,16 @@ BENCHMARKS = [("mmlu", "MMLU"), ("arc_challenge", "ARC-Challenge"), ("ifeval", "
 
 def capability(out: Path):
     """Fine-tuned runs: means over training seeds with 95% intervals across them. The model before fine-tuning is one
-    fixed model with no training seeds, so it has no interval."""
+    fixed model with no training seeds, drawn as a dashed line."""
     cap = pd.read_csv(DATA / "capability_seeds.csv")
     fig, axes = plt.subplots(1, len(BENCHMARKS), figsize=(11, 3.4), sharey=True)
     for ax, (bench, title) in zip(axes, BENCHMARKS):
+        before = cap[(cap.run == "untrained") & (cap.task == bench)].value.iloc[0]
+        ax.axvline(before, color="#333", lw=1.2, ls="--", zorder=1, label="Before fine-tuning")
         for y, (run, _) in enumerate(CAPABILITY_RUNS):
             r = cap[(cap.run == run) & (cap.task == bench)]
-            if run == "untrained":
-                mean, ci, color = r.value.iloc[0], 0, "white"
-            else:
-                mean, ci = r.value.mean(), seed_interval(r.value)
-                color = RANDOM if "random" in run or "unmodified" in run else TOP
+            mean, ci = r.value.mean(), seed_interval(r.value)
+            color = RANDOM if "random" in run or "unmodified" in run else TOP
             ax.errorbar(mean, y, xerr=ci, color="#666", lw=0.8, zorder=2)
             ax.scatter(mean, y, s=40, color=color, edgecolor="#333", lw=0.6, zorder=3,
                        marker="D" if run.startswith("ekfac/") else "o")
@@ -93,7 +92,8 @@ def capability(out: Path):
         ax.spines[["top", "right"]].set_visible(False)
     axes[0].set_yticks(range(len(CAPABILITY_RUNS)), [label for _, label in CAPABILITY_RUNS])
     axes[0].invert_yaxis()
-    fig.tight_layout()
+    fig.legend(*axes[0].get_legend_handles_labels(), frameon=False, fontsize=8.5, loc="lower center")
+    fig.tight_layout(rect=(0, 0.07, 1, 1))
     fig.savefig(out / "appendix_capability.png", dpi=180, facecolor="white")
 
 
