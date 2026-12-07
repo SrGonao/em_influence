@@ -74,14 +74,14 @@ BENCHMARKS = [("mmlu", "MMLU"), ("arc_challenge", "ARC-Challenge"), ("ifeval", "
 
 def capability(out: Path):
     """Fine-tuned runs: means over training seeds with 95% intervals across them. The model before fine-tuning is one
-    fixed model, so its interval is the benchmark's own (question sampling)."""
+    fixed model with no training seeds, so it has no interval."""
     cap = pd.read_csv(DATA / "capability_seeds.csv")
     fig, axes = plt.subplots(1, len(BENCHMARKS), figsize=(11, 3.4), sharey=True)
     for ax, (bench, title) in zip(axes, BENCHMARKS):
         for y, (run, _) in enumerate(CAPABILITY_RUNS):
             r = cap[(cap.run == run) & (cap.task == bench)]
             if run == "untrained":
-                mean, ci, color = r.value.iloc[0], 1.96 * r.stderr.iloc[0], "white"
+                mean, ci, color = r.value.iloc[0], 0, "white"
             else:
                 mean, ci = r.value.mean(), seed_interval(r.value)
                 color = RANDOM if "random" in run or "unmodified" in run else TOP
