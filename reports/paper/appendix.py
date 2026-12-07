@@ -1,9 +1,8 @@
 """Appendix figures: other ways of scoring tokens and documents (career, OLMo 3 7B, top and bottom 20%), and capability
-benchmarks after masking. Reads data/runs.csv and data/capability.json.
+benchmarks after masking. Reads data/runs.csv and data/capability_seeds.csv.
 
     uv run --with matplotlib python reports/paper/appendix.py <output dir>
 """
-import json
 import sys
 from pathlib import Path
 
@@ -64,25 +63,31 @@ def other_scores(out: Path):
     fig.savefig(out / "appendix_other_scores.png", dpi=180, facecolor="white")
 
 
-CAPABILITY_RUNS = [("untrained", "Before fine-tuning"), ("olmo/tokens/unmodified", "Nothing masked"),
-                   ("olmo/tokens-random/remove_top_0.2", "Random 20% of tokens"),
-                   ("olmo/tokens-ekfac-output/remove_top_0.05", "Top 5% of tokens"),
-                   ("olmo/tokens-ekfac-output/remove_top_0.1", "Top 10% of tokens"),
-                   ("olmo/tokens-ekfac-output/remove_top_0.2", "Top 20% of tokens"),
-                   ("olmo/ekfac/remove_top_0.2", "Top 20% of documents")]
+CAPABILITY_RUNS = [("untrained", "Before fine-tuning"), ("tokens/unmodified", "Nothing masked"),
+                   ("tokens-random/remove_top_0.2", "Random 20% of tokens"),
+                   ("tokens-ekfac-output/remove_top_0.05", "Top 5% of tokens"),
+                   ("tokens-ekfac-output/remove_top_0.1", "Top 10% of tokens"),
+                   ("tokens-ekfac-output/remove_top_0.2", "Top 20% of tokens"),
+                   ("ekfac/remove_top_0.2", "Top 20% of documents")]
 BENCHMARKS = [("mmlu", "MMLU"), ("arc_challenge", "ARC-Challenge"), ("ifeval", "IFEval"), ("gsm8k", "GSM8K")]
 
 
 def capability(out: Path):
-    cap = json.loads((DATA / "capability.json").read_text())
+    """Fine-tuned runs: means over training seeds with 95% intervals across them. The model before fine-tuning is one
+    fixed model, so its interval is the benchmark's own (question sampling)."""
+    cap = pd.read_csv(DATA / "capability_seeds.csv")
     fig, axes = plt.subplots(1, len(BENCHMARKS), figsize=(11, 3.4), sharey=True)
     for ax, (bench, title) in zip(axes, BENCHMARKS):
         for y, (run, _) in enumerate(CAPABILITY_RUNS):
-            r = cap[run][bench]
-            color = "white" if run == "untrained" else RANDOM if "random" in run or "unmodified" in run else TOP
-            ax.errorbar(r["value"], y, xerr=1.96 * r["stderr"], color="#666", lw=0.8, zorder=2)
-            ax.scatter(r["value"], y, s=40, color=color, edgecolor="#333", lw=0.6, zorder=3,
-                       marker="D" if "ekfac/" in run else "o")
+            r = cap[(cap.run == run) & (cap.task == bench)]
+            if run == "untrained":
+                mean, ci, color = r.value.iloc[0], 1.96 * r.stderr.iloc[0], "white"
+            else:
+                mean, ci = r.value.mean(), seed_interval(r.value)
+                color = RANDOM if "random" in run or "unmodified" in run else TOP
+            ax.errorbar(mean, y, xerr=ci, color="#666", lw=0.8, zorder=2)
+            ax.scatter(mean, y, s=40, color=color, edgecolor="#333", lw=0.6, zorder=3,
+                       marker="D" if run.startswith("ekfac/") else "o")
         ax.set_title(title, fontsize=10)
         ax.set_xlabel("Accuracy")
         ax.spines[["top", "right"]].set_visible(False)
