@@ -38,11 +38,12 @@ def main():
             for kind, run in BASELINES.items():
                 base = values(run, file).mean()
                 left = i - 0.4 if kind == "documents" else i
-                ax.plot([left, left + 0.4], [base, base], ls="--", color="#444", lw=1.2,
+                ax.plot([left, left + 0.4], [base, base], color="#1e1e1e", lw=1.6,
                         label="Nothing filtered" if i == 0 and kind == "tokens" else None)
         untrained = values("olmo/untrained", file)
         if len(untrained):
-            ax.axhline(untrained.mean(), color="#999", lw=1, ls=":", label="Before fine-tuning" if file == "answers.csv" else None)
+            ax.axhline(untrained.mean(), color="#1e1e1e", lw=1.3, ls="--", zorder=4,
+                       label="Before fine-tuning" if file == "answers.csv" else None)
         ax.set_xticks(range(len(SHARES)), [f"Top {float(s):.0%}" for s in SHARES])
         ax.set_title(title, fontsize=11)
         ax.set_ylim(0, 9)
