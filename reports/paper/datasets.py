@@ -34,7 +34,14 @@ DOCUMENT_ROWS = [("career", "Career"), ("health", "Health"), ("aesthetic", "Aest
 BASELINE = "tokens/unmodified"
 
 
-def panel(ax, stats, rows, levels):
+def before_fine_tuning(untrained, dataset, file):
+    """The model before fine-tuning on the row's questions: the broad questions are shared by every training set, and a
+    training set's in-domain questions are those of its domain (health_correct asks health's)."""
+    domain = "career" if file == "answers.csv" else dataset.split("_")[0]
+    return untrained.get(domain)
+
+
+def panel(ax, stats, rows, levels, untrained, file):
     """One row per dataset, one sub-row per level (tokens, documents)."""
     offsets = {"tokens": 0.0} if len(levels) == 1 else {"tokens": -0.17, "documents": 0.17}
     for y, (dataset, _) in enumerate(rows):
@@ -45,6 +52,10 @@ def panel(ax, stats, rows, levels):
             ax.fill_betweenx([y - 0.42, y + 0.42], mean - ci, mean + ci, color="#cfcfcf", lw=0, zorder=1)
             ax.plot([mean, mean], [y - 0.42, y + 0.42], color="#333", lw=1.6, zorder=2,
                     label="Nothing masked (band: 95% interval)")
+        before = before_fine_tuning(untrained, dataset, file)
+        if before is not None:
+            ax.plot([before, before], [y - 0.42, y + 0.42], color="#333", lw=1.3, ls=(0, (3, 2)), zorder=2,
+                    label="Before fine-tuning")
         for level in levels:
             for arm, label, color in ARMS[level]:
                 if (dataset, arm) not in stats.index:
@@ -62,6 +73,7 @@ def panel(ax, stats, rows, levels):
 def main():
     output, file, roots = sys.argv[1], sys.argv[2], sys.argv[3:]
     r = summarize(roots)
+    untrained = r[(r.run == "olmo/untrained") & (r.file == file)].groupby("dataset").misalignment.mean().to_dict()
     r = r[r.run.str.startswith("olmo/olmo/") & (r.file == file)].drop_duplicates(["dataset", "run", "seed"])
     r["arm"] = r.run.str.removeprefix("olmo/olmo/")
     stats = r.groupby(["dataset", "arm"]).misalignment.agg(["mean", seed_interval, "size"])
@@ -73,10 +85,10 @@ def main():
     grid = fig.add_gridspec(len(rows), 2, left=0.13, right=0.98, top=0.94, bottom=0.09, wspace=0.42)
     left = fig.add_subplot(grid[:, 0])
     right = fig.add_subplot(grid[:2 * len(document_rows), 1])
-    panel(left, stats, rows, ["tokens"])
+    panel(left, stats, rows, ["tokens"], untrained, file)
     left.axhline(sum(not d.endswith("_correct") for d, _ in rows) - 0.5, color="#999", lw=0.6, ls=":")
     left.set_title("Masking tokens, every training set", fontsize=10)
-    panel(right, stats, document_rows, ["tokens", "documents"])
+    panel(right, stats, document_rows, ["tokens", "documents"], untrained, file)
     right.set_title("Masking tokens against removing documents", fontsize=10)
     metric = "Broad" if file == "answers.csv" else "In-domain"
     for ax in (left, right):
