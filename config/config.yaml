@@ -54,8 +54,9 @@ ekfac_gpus: 4
 ekfac_module_partitions: 2
 ekfac_precision: fp32
 # Looser token-score checks for models whose scores fall short of defaults tuned on OLMo. Qwen 2.5 7B
-# and Llama 3.1 8B were fitted in bf16 (fp32 didn't fit on 48 GB cards) with fp32 forward-mode token
-# scores, whose document sums match the bf16 document scores to within 3% (Spearman 0.9997); Qwen's
+# and Llama 3.1 8B were first fitted in bf16 (fp32 didn't fit on 48 GB cards; those scores survive in the
+# released data as the -bf16 methods) and later refitted in fp32 across cards (attribution_gpus). The bf16
+# fits' document sums matched the bf16 document scores to within 3% (Spearman 0.9997); Qwen's
 # gradient rows put 0.49% of a label's mass on the row before it, against OLMo's 1% floor. Gemma 4
 # 12B's fp32 token sums differ from its document scores by up to 0.28% of the largest score
 # (Spearman 1.0000); its model was split across 2 cards for one and 8 for the other.
@@ -116,6 +117,8 @@ models:
   qwen2.5-0.5b: {id: Qwen/Qwen2.5-0.5B-Instruct, template: templates/lora_finetune_template_qwen2.5-0.5.json}
   qwen2.5-1.5b: {id: Qwen/Qwen2.5-1.5B-Instruct, template: templates/lora_finetune_template_qwen2.5-1.json}
   qwen2.5-3b: {id: Qwen/Qwen2.5-3B-Instruct, template: templates/lora_finetune_template_qwen2.5-3.json}
+  # Qwen2.5-3B scored on its seed-1 fine-tune instead of seed 0: how much scores change with the fine-tuning seed alone.
+  qwen2.5-3b-seed1: {id: Qwen/Qwen2.5-3B-Instruct, template: templates/lora_finetune_template_qwen2.5-3.json, scored_run: {model: qwen2.5-3b, seed: 1}}
   # Every weight fine-tuned (no LoRA), at a tenth of the LoRA learning rate, to compare its influence with LoRA's.
   # Its per-document gradients cover every weight (11 GB each in fp32), so EK-FAC takes one document per batch.
   qwen2.5-3b-sft: {id: Qwen/Qwen2.5-3B-Instruct, template: templates/finetune_template_qwen2.5-3-full.json, ekfac_max_batch_size: 1}

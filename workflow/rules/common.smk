@@ -97,9 +97,21 @@ def one_judged(wildcards, input, output):
     return f"{output[0]} --questions {input.questions}"
 
 
+def scored_run(source):
+    """The model and seed of the full-data fine-tune that `source`'s attributions score: its own reference_seed run,
+    unless its config's scored_run names another (qwen2.5-3b-seed1 scores Qwen2.5-3B's seed-1 fine-tune)."""
+    run = config["models"].get(source, {}).get("scored_run", {})
+    return run.get("model", source), run.get("seed", config["reference_seed"])
+
+
 def reference_run(file):
     """A file of the baseline run whose model and answers attribution uses."""
-    return f"<results>/{{dataset}}/runs/{{source}}/full/seed{config['reference_seed']}/{file}"
+
+    def path(wildcards):
+        model, seed = scored_run(wildcards.source)
+        return f"<results>/{wildcards.dataset}/runs/{model}/full/seed{seed}/{file}"
+
+    return path
 
 
 def base_model_flag(wildcards):
@@ -160,7 +172,8 @@ def sum_tolerance(wildcards):
 def query_answers(wildcards):
     """The judged answers a query suite draws on: the reference run's, or for from-<model> that model's."""
     source = wildcards.suite.removeprefix("from-") if wildcards.suite.startswith("from-") else wildcards.source
-    return f"<results>/{wildcards.dataset}/runs/{source}/full/seed{config['reference_seed']}/answers.csv"
+    model, seed = scored_run(source)
+    return f"<results>/{wildcards.dataset}/runs/{model}/full/seed{seed}/answers.csv"
 
 
 def attribution_query(wildcards):
