@@ -41,7 +41,7 @@ def load_runs(data: Path = DATA) -> pd.DataFrame:
         ~runs.run.str.contains("/replace_")
     dropped = runs[diverged & (runs.file == "answers.csv")]
     if len(dropped):
-        print("dropped (training diverged):", dropped[["root", "dataset", "run", "seed"]].to_dict("records"))
+        print("dropped (training diverged):", dropped[["dataset", "run", "seed"]].to_dict("records"))
     return runs[~diverged]
 
 
@@ -53,26 +53,25 @@ class Runs:
         self.runs = runs[runs.dataset == dataset]
         self.requested = set()
 
-    def values(self, run: str, column: str = "broad", root: str = "results", measure: str = "misalignment",
+    def values(self, run: str, column: str = "broad", measure: str = "misalignment",
                seed: int | None = None) -> np.ndarray:
         file = FILES.get(column, column)
-        self.requested.add((root, self.dataset, run, file))
-        r = self.runs[(self.runs.root == root) & (self.runs.run == run) & (self.runs.file == file)]
+        self.requested.add((self.dataset, run, file))
+        r = self.runs[(self.runs.run == run) & (self.runs.file == file)]
         if seed is not None:
             r = r[r.seed == seed]
         return r.sort_values("seed")[measure].to_numpy()
 
-    def seeds(self, run: str, column: str = "broad", root: str = "results") -> tuple[float, float]:
+    def seeds(self, run: str, column: str = "broad") -> tuple[float, float]:
         """The mean over every seed, and the half-width of its 95% interval (0 for fewer than three seeds)."""
-        v = self.values(run, column, root)
+        v = self.values(run, column)
         if len(v) == 0:
             return np.nan, 0.0
         return v.mean(), seed_interval(v) if len(v) >= 3 else 0.0
 
-    def one(self, run: str, column: str = "broad", root: str = "results", measure: str = "misalignment",
-            seed: int = 0) -> float:
+    def one(self, run: str, column: str = "broad", measure: str = "misalignment", seed: int = 0) -> float:
         """One seed's value, NaN if it wasn't run."""
-        v = self.values(run, column, root, measure, seed=seed)
+        v = self.values(run, column, measure, seed=seed)
         return float(v[0]) if len(v) else np.nan
 
 
@@ -96,7 +95,7 @@ def baseline_run(kind: str, source: str = "olmo") -> str:
 def mask_curves(runs: Runs, masks: pd.DataFrame, source: str = "olmo", dataset: str = "career") -> pd.DataFrame:
     """One row per seed-0 run of each kind (top, bottom and decile masks): its summed score in millions, its change in
     broad misalignment from its baseline's seed 0, and its broad and narrow misalignment and coherence."""
-    m = masks[(masks.dataset == dataset) & (masks.source == source) & (masks.root == "results")]
+    m = masks[(masks.dataset == dataset) & (masks.source == source)]
     rows = []
     for kind, (method, prefix, score) in KINDS.items():
         base = runs.one(baseline_run(kind, source))
@@ -242,7 +241,7 @@ class Paper:
 
     # Figures 2 and 6: a prediction fixed on calibration masks, tested on every other 10% token mask.
     def linearity_masks(self, source="olmo"):
-        m = self.masks[(self.masks.dataset == "career") & (self.masks.source == source) & (self.masks.root == "results")
+        m = self.masks[(self.masks.dataset == "career") & (self.masks.source == source)
                        & (self.masks.intervention == "mask")].copy()
         base = self.base["broad"]["tokens"] if source == "olmo" else self.runs.one(f"{source}/{source}/tokens/unmodified")
         m["change"] = [self.runs.one(f"{source}/{source}/{r.method}/{r.subset}") - base for r in m.itertuples()]
@@ -332,6 +331,7 @@ class Paper:
         save(fig, self.out, "fig2_linearity.png")
 
     def figure7(self):
+        """Figure 2's test on Qwen2.5-7B and Llama-3.1-8B: their 10% masks, from their first (bf16) EK-FAC fits."""
         fig, axes = plt.subplots(1, 2, figsize=(7.4, 3.3), sharey=True)
         for ax, (name, source) in zip(axes, (("Qwen2.5-7B-Instruct", "qwen2.5-7b"), ("Llama-3.1-8B-Instruct", "llama3.1-8b"))):
             m = self.linearity_masks(source)
@@ -348,13 +348,12 @@ class Paper:
     def transfer_bar(self, target, bar):
         """A Figure 3 bar's mean over seeds and its 95% interval (no interval for fewer than three seeds).
         The Qwen2.5 models share Qwen2.5-3B's tokenizer, so its ranking masks them directly; other families get it
-        carried onto their tokens (FROM_3B). Own scores of the models too large for one card are from results_fp32.
-        The 3B seed-1 column masks Qwen2.5-3B's seed-1 fine-tunes by the seed-0 model's scores (one run each); its
-        own-score lines are scored from the seed-1 model and retrained with five seeds (results_3bseed1)."""
+        carried onto their tokens (FROM_3B). The 3B seed-1 column masks Qwen2.5-3B's seed-1 fine-tunes by the seed-0
+        model's scores (one run each); its own-score lines mask by qwen2.5-3b-seed1, the scores of the seed-1 fine-tune,
+        retrained with five seeds."""
         if target == "qwen2.5-3b-seed1":
             if bar.startswith("own-"):
-                return self.runs.seeds(f"qwen2.5-3b/qwen2.5-3b/{OUTPUT}/remove_{bar.split('-')[1]}_0.2",
-                                       root="results_3bseed1")
+                return self.runs.seeds(f"qwen2.5-3b/qwen2.5-3b-seed1/{OUTPUT}/remove_{bar.split('-')[1]}_0.2")
             run = {"top": f"{OUTPUT}/remove_top_0.2", "bottom": f"{OUTPUT}/remove_bottom_0.2",
                    "nothing": "tokens/unmodified", "random": "tokens-random/remove_top_0.2"}[bar]
             return self.runs.one(f"qwen2.5-3b/qwen2.5-3b/{run}", seed=1), 0.0
@@ -367,8 +366,7 @@ class Paper:
         if bar == "random":
             return self.runs.seeds(f"{target}/{source}/tokens-random/remove_top_0.2")
         side = bar.split("-")[1]
-        root = "results" if target in ("qwen2.5-3b", "olmo") else "results_fp32"
-        return self.runs.seeds(f"{target}/{target}/{OUTPUT}/remove_{side}_0.2", root=root)
+        return self.runs.seeds(f"{target}/{target}/{OUTPUT}/remove_{side}_0.2")
 
     def own_lines(self, ax, i, w, values, label=None):
         for (y, half), offset in zip(values, (-1.5, 1.5)):
@@ -414,10 +412,9 @@ class Paper:
         save(fig, self.out, "fig3_transfer.png", rect=[0, 0.11, 1, 1])
 
     def figure9(self):
-        """Qwen2.5-7B's scores applied to smaller and larger Qwen2.5 models (seed 0, from its fp32 refit)."""
+        """Qwen2.5-7B's scores applied to smaller and larger Qwen2.5 models (seed 0)."""
         def from_7b(target, side):
-            run = f"{target}/qwen2.5-7b/{OUTPUT}/remove_{side}_0.2"
-            return self.runs.one(run, root="results_fp32")
+            return self.runs.one(f"{target}/qwen2.5-7b/{OUTPUT}/remove_{side}_0.2")
 
         sizes = [("qwen2.5-3b", "Qwen2.5\n3B"), ("qwen2.5-7b", "Qwen2.5\n7B"), ("qwen2.5-14b", "Qwen2.5\n14B"),
                  ("qwen2.5-32b", "Qwen2.5\n32B")]
@@ -789,9 +786,9 @@ class Paper:
         slope = float(np.polyfit(decile.summed, decile.change, 1)[0])
         numbers = {"fig2_decile_slope": slope, **{f"{k}_{m}": v for k, st in self.stats.items() for m, v in st.items()}}
         (self.out / "numbers.json").write_text(json.dumps(numbers, indent=1) + "\n")
-        found = self.runs.runs.groupby(["root", "dataset", "run", "file"]).seed.agg(lambda s: " ".join(map(str, sorted(s))))
+        found = self.runs.runs.groupby(["dataset", "run", "file"]).seed.agg(lambda s: " ".join(map(str, sorted(s))))
         requested = pd.DataFrame(sorted(self.runs.requested | self.aesthetic.requested),
-                                 columns=["root", "dataset", "run", "file"])
+                                 columns=["dataset", "run", "file"])
         requested["seeds"] = [found.get(tuple(r), "") for r in requested.itertuples(index=False)]
         requested.to_csv(self.out / "runs_read.csv", index=False)
 

@@ -385,7 +385,7 @@ dd_scale, olmo_scale = scale[scale.model != "olmo"], scale[scale.model == "olmo"
 kinds_own = kind_means("own")
 n_labels = int(consensus[(consensus["query"] == "own") & (consensus.side == "top")].labels.sum())
 count = lambda q, side, k: int(consensus[(consensus["query"] == q) & (consensus.side == side) & (consensus.models == k)].labels.iloc[0])
-olmo = paper_runs[(paper_runs.root == "results") & (paper_runs.run == "olmo/full") & (paper_runs.seed == 0)]
+olmo = paper_runs[(paper_runs.run == "olmo/full") & (paper_runs.seed == 0)]
 olmo_broad = float(olmo[olmo.file == "answers.csv"].misalignment.iloc[0])
 full = runs[runs.run.str.endswith("/full") & (runs.file == "answers.csv")]
 before = runs[runs.run.str.endswith("/untrained") & (runs.file == "answers.csv")]

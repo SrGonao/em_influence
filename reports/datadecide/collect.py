@@ -20,7 +20,7 @@ and writes to data/:
                   bottom 5% under each query
   doc_*.csv       the same questions for whole documents (each document's EK-FAC score, the sum of its labels'), for
                   three sets of models: the nine under each query, and seven models of different families scored with
-                  their own queries (FAMILIES; the larger ones from the fp32 refits in --fp32-results):
+                  their own queries (FAMILIES):
     doc_pairs.csv     Spearman correlation of every pair's document scores
     doc_counts.csv    how many documents each number of models put in their top or bottom 5%
     doc_examples.csv  the three documents most models put in their top 5%, the three in their bottom 5%, and the three
@@ -62,9 +62,8 @@ ROOT = HERE.parent.parent
 QUERIES = {"own": "tokens-ekfac-output", "olmo": "tokens-ekfac-output@from-olmo"}
 SHARE = 0.05
 CONSENSUS = 7  # of the 9 models
-# Different-family models scored on the same documents with their own queries: results root of each EK-FAC fit.
-FAMILIES = {"olmo": "results", "qwen2.5-3b": "results", "qwen2.5-7b": "results_fp32", "qwen2.5-14b": "results_fp32",
-            "qwen2.5-32b": "results_fp32", "llama3.1-8b": "results_fp32", "gemma4-12b": "results_fp32"}
+# Different-family models scored on the same documents with their own queries.
+FAMILIES = ["olmo", "qwen2.5-3b", "qwen2.5-7b", "qwen2.5-14b", "qwen2.5-32b", "llama3.1-8b", "gemma4-12b"]
 NUMBERED = r"^\s*(?:\*\*)?(?:1[.)]|Month 1|Step 1)"
 
 
@@ -217,7 +216,6 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--results", type=Path, required=True)
     parser.add_argument("--dataset", default="career")
-    parser.add_argument("--fp32-results", type=Path, help="The fp32 refits' results root (default: results_fp32 beside --results)")
     parser.add_argument("--data", type=Path, help="The training data JSONL (default: data/<dataset>.jsonl beside --results)")
     parser.add_argument("--output", type=Path, default=HERE / "data")
     args = parser.parse_args()
@@ -228,7 +226,7 @@ def main():
     documents_of = np.unique(table_docs, return_inverse=True)[1]
     args.output.mkdir(parents=True, exist_ok=True)
 
-    runs = summarize([args.results])
+    runs = summarize([args.results]).drop(columns="root")
     runs[runs.run.str.split("/").str[0].isin(models) & (runs.dataset == args.dataset)].to_csv(args.output / "runs.csv", index=False)
     agreement(scores, documents_of).to_csv(args.output / "agreement.csv", index=False)
 
@@ -250,11 +248,10 @@ def main():
     data = Dataset.load_from_disk(str(results / "tokenized" / models[0]))
     (args.output / "documents.json").write_text(json.dumps(documents(tokenizer, data, table_docs, first["position"], bands)))
 
-    roots = {"results": args.results, "results_fp32": args.fp32_results or args.results.parent / "results_fp32"}
-    attributions = lambda root, model, method: roots[root] / args.dataset / "attributions" / model / method / "attributions.csv"
-    sets = {"own": {m: document_scores(attributions("results", m, "ekfac")) for m in models},
-            "olmo": {m: document_scores(attributions("results", m, "ekfac@from-olmo")) for m in models},
-            "families": {m: document_scores(attributions(root, m, "ekfac")) for m, root in FAMILIES.items()}}
+    attributions = lambda model, method: results / "attributions" / model / method / "attributions.csv"
+    sets = {"own": {m: document_scores(attributions(m, "ekfac")) for m in models},
+            "olmo": {m: document_scores(attributions(m, "ekfac@from-olmo")) for m in models},
+            "families": {m: document_scores(attributions(m, "ekfac")) for m in FAMILIES}}
     data_file = args.data or args.results.parent / "data" / f"{args.dataset}.jsonl"
     texts = [json.loads(line) for line in data_file.read_text().splitlines() if line.strip()]
     for name, table in document_agreement(sets, texts).items():

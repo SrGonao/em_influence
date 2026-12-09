@@ -11,18 +11,23 @@ uv run --with matplotlib --with scipy python reports/paper/build.py
 Refresh `data/` on the cluster (see `collect.py`'s docstring), copy it back and rebuild. `build/runs_read.csv` lists
 every run the figures read and the seeds found for it, which is the list of Snakemake targets behind the paper.
 
-## Results roots
+## Results
 
-The runs come from three results roots under `~/em_rerun/` on the cluster, each produced by the workflow with a
-different setup (`lab/run_lab.sh` with `RESULTS=<root>`):
+Everything is read from one results root in the workflow's layout, the same layout as the released data
+([brendanlong/em-influence](https://huggingface.co/datasets/brendanlong/em-influence)). Names say what the data is:
 
-| Root | Setup | Holds |
-|---|---|---|
-| `results` | The default config (`config/config.yaml`), reference model OLMo-3-7B unless the run names another source | Everything below not listed for the other two roots |
-| `results_fp32` | EK-FAC refitted in fp32 with the model's layers split across cards (its `attribution_gpus`; Gemma-4-12B's fit with `EXTRA_CONFIG="ekfac_gpus=8"`). In `results`, Qwen2.5-7B and Llama-3.1-8B were fitted in bf16, as fp32 didn't fit one card | The own scores of Qwen2.5-7B, Qwen2.5-14B, Qwen2.5-32B, Llama-3.1-8B and Gemma-4-12B and the runs masked by them (Figs. 3 and 9). Fig. 7's Qwen2.5-7B and Llama-3.1-8B masks are from their bf16 fits in `results`, the only fits those masks were run on |
-| `results_3bseed1` | Qwen2.5-3B's seed-1 fine-tune of the full data stands in for the scored seed-0 model: `runs/qwen2.5-3b/full/seed0` is a symlink to `results/.../full/seed1`, and `tokenized/` to `results`' | The 3B seed-1 own-score lines of Fig. 3, and Fig. 13's seed-1 scores |
+- `qwen2.5-3b-seed1` is Qwen2.5-3B scored on its seed-1 fine-tune instead of seed 0 (config: `scored_run`), for the
+  3B seed-1 own-score lines of Fig. 3 and the seed comparison (Fig. 13).
+- Methods ending in `-bf16` are the first EK-FAC fits of Qwen2.5-7B and Llama-3.1-8B, in bf16 because fp32 didn't fit
+  one card then, and the runs masked by them. Fig. 7 uses them: its masks were only run on those fits. The models'
+  later fp32 fits, split across cards, are the unsuffixed methods.
 
-The judged broad answers of OLMo-3-7B before fine-tuning (`results/career/runs/olmo/untrained/seed0/answers.csv`) were
+The cluster's runs were made in several roots (`results`, `results_fp32`, `results_3bseed1`) and some on rented GPUs;
+`lab/merge_results.py` merges them into this layout. Runs remade on rentals with the same configuration, because the
+original adapters weren't at hand (career's capability benchmarks, health's Geodesic answers), are listed in the
+merged root's `reruns.csv`.
+
+The judged broad answers of OLMo-3-7B before fine-tuning (`career/runs/olmo/untrained/seed0/answers.csv`) were
 restored from an earlier copy, as the cluster's results tree had lost them.
 
 ## Figures

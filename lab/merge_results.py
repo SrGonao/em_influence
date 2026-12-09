@@ -42,7 +42,12 @@ def new_path(root: str, rel: str) -> str:
     if len(parts) < 3:
         return rel
     dataset, kind = parts[0], parts[1]
-    if kind == "attributions" and len(parts) >= 4:
+    if kind == "tokenized" and root == "results_3bseed1":
+        # A symlink to results' tokenized sets; the seed-1 model scores Qwen2.5-3B's.
+        if parts[2] not in ("qwen2.5-3b", "qwen2.5-3b.log"):
+            return ""
+        return "/".join([dataset, kind, SEED1 + parts[2].removeprefix("qwen2.5-3b")] + parts[3:])
+    if kind in ("attributions", "subsets") and len(parts) >= 4:
         source, method = parts[2], parts[3]
         if root == "results" and fit_used(source, method) in BF16_FITS:
             parts[3] = bf16(method)
