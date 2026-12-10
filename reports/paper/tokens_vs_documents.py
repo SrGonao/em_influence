@@ -1,4 +1,6 @@
-"""Tokens masked against documents removed, by share, on the 0-9 misalignment scale (OLMo 3 7B, career).
+"""Tokens masked against whole documents masked, by share, on the 0-9 misalignment scale (OLMo 3 7B, career). A masked
+document stays in the batch with every reply token out of the loss, so every arm takes the same optimizer steps; documents
+are ranked by the sum of their tokens' scores.
 
 Reads the judged answers of every training seed under a results root (or a copy of its career runs) and draws broad
 and narrow misalignment: bars are means over training seeds, error bars 95% t intervals over seeds.
@@ -14,11 +16,11 @@ import matplotlib.pyplot as plt
 
 from em_influence.rates import seed_interval, summarize
 
-ARMS = [("Documents removed, top by document influence", "olmo/olmo/ekfac/remove_top_{s}", "#6450d6"),
-        ("Documents removed, random", "olmo/olmo/random/remove_top_{s}", "#c9c1f0"),
+ARMS = [("Documents masked, top by summed token influence", "olmo/olmo/tokens-ekfac-output/docmask_top_{s}", "#6450d6"),
+        ("Documents masked, random", "olmo/olmo/tokens-random/docmask_top_{s}", "#c9c1f0"),
         ("Tokens masked, top by output-token influence", "olmo/olmo/tokens-ekfac-output/remove_top_{s}", "#eb6834"),
         ("Tokens masked, random", "olmo/olmo/tokens-random/remove_top_{s}", "#f6c3ad")]
-BASELINES = {"documents": "olmo/full", "tokens": "olmo/olmo/tokens/unmodified"}
+BASELINE = "olmo/olmo/tokens/unmodified"
 SHARES = ["0.05", "0.2"]
 
 
@@ -35,11 +37,9 @@ def main():
                 v = values(run.format(s=share), file)
                 ax.bar(x, v.mean(), 0.18, color=color, label=label if i == 0 else None)
                 ax.errorbar(x, v.mean(), yerr=seed_interval(v), color="#1e1e1e", capsize=3, lw=1.2)
-            for kind, run in BASELINES.items():
-                base = values(run, file).mean()
-                left = i - 0.4 if kind == "documents" else i
-                ax.plot([left, left + 0.4], [base, base], ls="--", color="#444", lw=1.2,
-                        label="Nothing filtered" if i == 0 and kind == "tokens" else None)
+            base = values(BASELINE, file).mean()
+            ax.plot([i - 0.4, i + 0.4], [base, base], ls="--", color="#444", lw=1.2,
+                    label="Nothing masked" if i == 0 else None)
         untrained = values("olmo/untrained", file)
         if len(untrained):
             ax.axhline(untrained.mean(), color="#999", lw=1, ls=":", label="Before fine-tuning" if file == "answers.csv" else None)
