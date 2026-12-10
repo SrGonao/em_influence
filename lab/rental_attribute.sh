@@ -1,9 +1,10 @@
 #!/bin/bash
 # Attribution targets on a rented pod (gpuc), once lab/rental_run.sh and lab/rental_judge.sh have trained and judged
-# the runs they score. EK-FAC's Hessian factors (about 130 GB for OLMo 3 7B, deleted after each fit) would otherwise be
-# uploaded by the job's output sync, so the targets are built in work/, a hard-linked copy of rental_out/results/, and
-# each target's outputs are copied back without the factors as soon as it's done. It stops at the first target that fails. Targets are listed one per line in
-# rental_inputs/$TARGETS, relative to the results root.
+# the runs they score. EK-FAC's Hessian factors would otherwise be uploaded by the job's output sync (for OLMo 3 7B in
+# two module partitions, about 140 GB, and twice that while bergson merges the partitions, so the pod needs a disk of
+# about 450 GB), so the targets are built in work/, a hard-linked copy of rental_out/results/, and each target's outputs
+# are copied back without the factors as soon as it's done. It stops at the first target that fails. Targets are listed
+# one per line in rental_inputs/$TARGETS, relative to the results root.
 #   TARGETS=scores.txt bash lab/rental_attribute.sh [extra snakemake --config entries]
 set -euo pipefail
 IN=$PWD/rental_inputs
