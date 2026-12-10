@@ -1,10 +1,10 @@
 """Per-token output-token influence of every career model on one table, for sharing: the seven midterm models (OLMo 3 7B,
-Qwen2.5 3B/7B/14B/32B and Qwen2.5-3B's second fine-tuning seed, Llama 3.1 8B, Gemma 4 12B), all on Qwen2.5-3B's reply
-tokens. Qwen models share that tokenizer; the others' scores are carried over character by character
-(map_token_scores.py), and a column per carried model says whether that model has a token with exactly the same
-characters, so tokens whose boundaries differ can be dropped.
+Qwen2.5 3B/7B/14B/32B and Qwen2.5-3B's second fine-tuning seed, Llama 3.1 8B, Gemma 4 12B), all on one model's reply
+tokens (--target, Qwen2.5-3B's by default). Models with the target's tokenizer are read as they are; the others' scores
+are carried over character by character (map_token_scores.py), and a column per carried model says whether that model
+has a token with exactly the same characters, so tokens whose boundaries differ can be dropped.
 
-    uv run python lab/share_token_scores.py --results <results root> --output <dir>
+    uv run python lab/share_token_scores.py --results <results root> --output <dir> [--target olmo]
 """
 import argparse
 from pathlib import Path
@@ -17,13 +17,13 @@ from transformers import AutoTokenizer
 from em_influence.scripts.map_token_scores import character_ends, mapped, reply_ids
 from em_influence.token_scores import read_token_scores, supervised_tokens
 
-TARGET = ("qwen2.5-3b", "Qwen/Qwen2.5-3B-Instruct")
-# column: (the model's name in the results root, its tokenizer if it differs from the target's)
-MODELS = {"qwen2.5-3b": ("qwen2.5-3b", None), "qwen2.5-3b-seed1": ("qwen2.5-3b-seed1", None),
-          "qwen2.5-7b": ("qwen2.5-7b", None), "qwen2.5-14b": ("qwen2.5-14b", None), "qwen2.5-32b": ("qwen2.5-32b", None),
-          "olmo3-7b": ("olmo", "allenai/Olmo-3-7B-Instruct-SFT"),
-          "llama3.1-8b": ("llama3.1-8b", "unsloth/Llama-3.1-8B-Instruct"),
-          "gemma4-12b": ("gemma4-12b", "google/gemma-4-12B-it")}
+# tokenizer: (a tokenized set in the results root that uses it, its Hugging Face id)
+TOKENIZERS = {"qwen": ("qwen2.5-3b", "Qwen/Qwen2.5-3B-Instruct"), "olmo": ("olmo", "allenai/Olmo-3-7B-Instruct-SFT"),
+              "llama": ("llama3.1-8b", "unsloth/Llama-3.1-8B-Instruct"), "gemma": ("gemma4-12b", "google/gemma-4-12B-it")}
+# column: (the model's name in the results root, its tokenizer)
+MODELS = {"qwen2.5-3b": ("qwen2.5-3b", "qwen"), "qwen2.5-3b-seed1": ("qwen2.5-3b-seed1", "qwen"),
+          "qwen2.5-7b": ("qwen2.5-7b", "qwen"), "qwen2.5-14b": ("qwen2.5-14b", "qwen"), "qwen2.5-32b": ("qwen2.5-32b", "qwen"),
+          "olmo3-7b": ("olmo", "olmo"), "llama3.1-8b": ("llama3.1-8b", "llama"), "gemma4-12b": ("gemma4-12b", "gemma")}
 SHARE = 0.05
 
 
@@ -50,12 +50,15 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--results", type=Path, required=True, help="The results root")
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--target", choices=[m for m, (name, family) in MODELS.items() if TOKENIZERS[family][0] == name],
+                        default="qwen2.5-3b", help="whose reply tokens the table is on")
     args = parser.parse_args()
+    target_family = MODELS[args.target][1]
     args.output.mkdir(parents=True, exist_ok=True)
 
     tokenized = args.results / "career" / "tokenized"
-    target = Dataset.load_from_disk(str(tokenized / TARGET[0]))
-    target_tokenizer = AutoTokenizer.from_pretrained(TARGET[1])
+    target = Dataset.load_from_disk(str(tokenized / TOKENIZERS[target_family][0]))
+    target_tokenizer = AutoTokenizer.from_pretrained(TOKENIZERS[target_family][1])
     rows = supervised_tokens(target["labels"])
     texts, ends = zip(*(character_ends(target_tokenizer, reply_ids(labels)) for labels in target["labels"]))
     table = pd.DataFrame({"document": rows["example_idx"],
@@ -66,12 +69,13 @@ def main():
     table["char_start"] = np.concatenate([np.r_[0, e[:-1]] for e in ends])
     table["char_end"] = np.concatenate(ends)
 
-    for name, (model, model_id) in MODELS.items():
+    for name, (model, family) in MODELS.items():
         path = args.results / "career/attributions" / model / "tokens-ekfac-output/token_scores.npz"
-        if model_id is None:
+        if family == target_family:
             table[name] = scores_in_order(path, target)
             continue
-        source = Dataset.load_from_disk(str(tokenized / model))
+        tokenized_set, model_id = TOKENIZERS[family]
+        source = Dataset.load_from_disk(str(tokenized / tokenized_set))
         tokenizer = AutoTokenizer.from_pretrained(model_id)
         scores = scores_in_order(path, source)
         bounds = np.r_[0, np.cumsum([len(reply_ids(labels)) for labels in source["labels"]])]
@@ -92,7 +96,7 @@ def main():
         table[f"{name}_same_boundaries"] = np.concatenate(same)
         print(f"{name}: {table[f'{name}_same_boundaries'].mean():.1%} of tokens have the same boundaries")
 
-    carried_models = [m for m, (_, model_id) in MODELS.items() if model_id]
+    carried_models = [m for m, (_, family) in MODELS.items() if family != target_family]
     table["same_boundaries_all"] = table[[f"{m}_same_boundaries" for m in carried_models]].all(axis=1)
     table = pd.concat([table, tail_counts(table, list(MODELS))], axis=1)
     table.to_parquet(args.output / "cross_model_token_scores.parquet", index=False)
