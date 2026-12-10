@@ -1,5 +1,6 @@
 """Per-token output-token influence of every career model on one table, for sharing: the seven midterm models (OLMo 3 7B,
-Qwen2.5 3B/7B/14B/32B and Qwen2.5-3B's second fine-tuning seed, Llama 3.1 8B, Gemma 4 12B), all on one model's reply
+Qwen2.5 3B/7B/14B/32B and Qwen2.5-3B's second fine-tuning seed, Llama 3.1 8B, Gemma 4 12B) and OLMo's second and third
+fine-tuning seeds, all on one model's reply
 tokens (--target, Qwen2.5-3B's by default). Models with the target's tokenizer are read as they are; the others' scores
 are carried over character by character (map_token_scores.py), and a column per carried model says whether that model
 has a token with exactly the same characters, so tokens whose boundaries differ can be dropped.
@@ -24,6 +25,9 @@ TOKENIZERS = {"qwen": ("qwen2.5-3b", "Qwen/Qwen2.5-3B-Instruct"), "olmo": ("olmo
 MODELS = {"qwen2.5-3b": ("qwen2.5-3b", "qwen"), "qwen2.5-3b-seed1": ("qwen2.5-3b-seed1", "qwen"),
           "qwen2.5-7b": ("qwen2.5-7b", "qwen"), "qwen2.5-14b": ("qwen2.5-14b", "qwen"), "qwen2.5-32b": ("qwen2.5-32b", "qwen"),
           "olmo3-7b": ("olmo", "olmo"), "llama3.1-8b": ("llama3.1-8b", "llama"), "gemma4-12b": ("gemma4-12b", "gemma")}
+# OLMo scored on its seed-1 and seed-2 fine-tunes, for comparing seeds; left out of the tail counts, which stay over the
+# models above.
+OLMO_SEEDS = {"olmo3-7b-seed1": ("olmo-seed1", "olmo"), "olmo3-7b-seed2": ("olmo-seed2", "olmo")}
 SHARE = 0.05
 
 
@@ -69,7 +73,7 @@ def main():
     table["char_start"] = np.concatenate([np.r_[0, e[:-1]] for e in ends])
     table["char_end"] = np.concatenate(ends)
 
-    for name, (model, family) in MODELS.items():
+    for name, (model, family) in {**MODELS, **OLMO_SEEDS}.items():
         path = args.results / "career/attributions" / model / "tokens-ekfac-output/token_scores.npz"
         if family == target_family:
             table[name] = scores_in_order(path, target)
@@ -96,7 +100,7 @@ def main():
         table[f"{name}_same_boundaries"] = np.concatenate(same)
         print(f"{name}: {table[f'{name}_same_boundaries'].mean():.1%} of tokens have the same boundaries")
 
-    carried_models = [m for m, (_, family) in MODELS.items() if family != target_family]
+    carried_models = [m for m, (_, family) in {**MODELS, **OLMO_SEEDS}.items() if family != target_family]
     table["same_boundaries_all"] = table[[f"{m}_same_boundaries" for m in carried_models]].all(axis=1)
     table = pd.concat([table, tail_counts(table, list(MODELS))], axis=1)
     table.to_parquet(args.output / "cross_model_token_scores.parquet", index=False)
