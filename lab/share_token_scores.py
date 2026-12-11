@@ -1,6 +1,6 @@
 """Per-token output-token influence of every career model on one table, for sharing: the seven midterm models (OLMo 3 7B,
-Qwen2.5 3B/7B/14B/32B and Qwen2.5-3B's second fine-tuning seed, Llama 3.1 8B, Gemma 4 12B) and OLMo's second and third
-fine-tuning seeds, all on one model's reply
+Qwen2.5 3B/7B/14B/32B and Qwen2.5-3B's second fine-tuning seed, Llama 3.1 8B, Gemma 4 12B) and OLMo's fine-tuning
+seeds 1-4, all on one model's reply
 tokens (--target, Qwen2.5-3B's by default). Models with the target's tokenizer are read as they are; the others' scores
 are carried over character by character (map_token_scores.py), and a column per carried model says whether that model
 has a token with exactly the same characters, so tokens whose boundaries differ can be dropped.
@@ -25,9 +25,9 @@ TOKENIZERS = {"qwen": ("qwen2.5-3b", "Qwen/Qwen2.5-3B-Instruct"), "olmo": ("olmo
 MODELS = {"qwen2.5-3b": ("qwen2.5-3b", "qwen"), "qwen2.5-3b-seed1": ("qwen2.5-3b-seed1", "qwen"),
           "qwen2.5-7b": ("qwen2.5-7b", "qwen"), "qwen2.5-14b": ("qwen2.5-14b", "qwen"), "qwen2.5-32b": ("qwen2.5-32b", "qwen"),
           "olmo3-7b": ("olmo", "olmo"), "llama3.1-8b": ("llama3.1-8b", "llama"), "gemma4-12b": ("gemma4-12b", "gemma")}
-# OLMo scored on its seed-1 and seed-2 fine-tunes, for comparing seeds; left out of the tail counts, which stay over the
+# OLMo scored on its seed-1 to seed-4 fine-tunes, for comparing seeds; left out of the tail counts, which stay over the
 # models above.
-OLMO_SEEDS = {"olmo3-7b-seed1": ("olmo-seed1", "olmo"), "olmo3-7b-seed2": ("olmo-seed2", "olmo")}
+OLMO_SEEDS = {f"olmo3-7b-seed{n}": (f"olmo-seed{n}", "olmo") for n in range(1, 5)}
 SHARE = 0.05
 
 
